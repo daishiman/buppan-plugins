@@ -62,7 +62,8 @@ if (url) {
   // 手で書いた欄は残し、自動の欄だけ新しくする
   const body = read('gh', ['pr', 'view', url, '--json', 'body', '--jq', '.body']);
   if (body.status !== 0) stop(`送信は済みましたが、本文を読めませんでした: ${url}`);
-  run('gh', ['pr', 'edit', url, '--body-file', '-'], setPurpose(fill(body.stdout.replaceAll('\r\n', '\n').trimEnd(), auto), why));
+  // `gh pr edit` は、少し前の版の gh だと GitHub 側の仕様変更で必ず失敗する。版に左右されない api で書き換える
+  run('gh', ['api', '--silent', '-X', 'PATCH', `repos${new URL(url).pathname.replace('/pull/', '/pulls/')}`, '-F', 'body=@-'], setPurpose(fill(body.stdout.replaceAll('\r\n', '\n').trimEnd(), auto), why));
   console.log(`開いているプルリクエストに反映しました: ${url}`);
 } else {
   const template = readFileSync(join(root, '.github/pull_request_template.md'), 'utf8');

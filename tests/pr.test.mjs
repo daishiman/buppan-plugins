@@ -14,15 +14,16 @@ function withRemote(t) {
   repo.git('init', '-q', '--bare', '-b', 'main', remote);
   repo.git('remote', 'add', 'origin', remote);
   repo.git('push', '-q', 'origin', 'main'); // まだ .githooks を有効にしていない
-  // にせの gh: 呼ばれた引数と本文を残す。list は pr.url があればそれを返す
+  // にせの gh: 呼ばれた引数と本文を残す。list は pr.url があればそれを返す。想定していない呼び方（gh pr edit など）は失敗させる
   const bin = join(repo.box, 'bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
 echo "$*" >> "${repo.box}/gh.log"
-case "$2" in
-  list) cat "${repo.box}/pr.url" 2>/dev/null ;;
-  view) cat "${repo.box}/body.md" ;;
-  create|edit) cat > "${repo.box}/body.tmp"; mv "${repo.box}/body.tmp" "${repo.box}/body.md"; echo "https://example.invalid/pr/1" > "${repo.box}/pr.url" ;;
+case "$1 $2" in
+  "pr list") cat "${repo.box}/pr.url" 2>/dev/null ;;
+  "pr view") cat "${repo.box}/body.md" ;;
+  "pr create"|"api --silent") cat > "${repo.box}/body.tmp"; mv "${repo.box}/body.tmp" "${repo.box}/body.md"; echo "https://example.invalid/owner/repo/pull/1" > "${repo.box}/pr.url" ;;
+  *) echo "unknown: $*" >&2; exit 1 ;;
 esac
 `);
   chmodSync(join(bin, 'gh'), 0o755);
@@ -82,7 +83,7 @@ test('通れば送って作成し main に戻る。もう一度送ると自動�
   repo.git('commit', '-qam', 'メモを直す');
   const again = repo.pr();
   assert.equal(again.status, 0, again.text);
-  assert.match(repo.log(), /pr edit /);
+  assert.match(repo.log(), /api --silent -X PATCH repos\/owner\/repo\/pulls\/1 -F body=@-/);
   assert.match(repo.body(), /- メモを足す\n- メモを直す/);
   assert.match(repo.body(), /手で書いた影響/);
 });
