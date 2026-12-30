@@ -1,22 +1,28 @@
 # buppan-plugins
 
-物販の仕事で使うプラグイン集です。Codex・Antigravity・Claude Code で同じスキルを使えます。
+物販の仕事で使うプラグイン集です。Claude Code・Codex・Antigravity・Grok で同じスキルを使えます。
 
 | 知りたいこと | 見る場所 |
 |---|---|
 | 自分のパソコンに入れたい | [1. 入れる](#1-入れる) |
 | 新しい版にしたい | [2. 更新する](#2-更新する) |
-| スキルを直したい・足したい | [3. 変更して送る](#3-変更して送る) |
-| どのファイルが何か知りたい | [4. フォルダの中身](#4-フォルダの中身) |
+| スキルを作りたい・直したい | [3. スキルを作る・直す](#3-スキルを作る直す) |
+| 送る前に試したい | [4. 手元で試す](#4-手元で試す) |
+| 変更を送りたい | [5. 送る](#5-送る) |
+| どのファイルが何か知りたい | [6. フォルダの中身](#6-フォルダの中身) |
 
 ---
 
 ## 1. 入れる
 
-> [!IMPORTANT]
-> 非公開のリポジトリです。招待された GitHub アカウントで、先にログインしておく必要があります（`gh auth login`）。
-
 使っているツールの欄だけ実行します。
+
+**Claude Code**
+
+```sh
+claude plugin marketplace add daishiman/buppan-plugins
+claude plugin install buppan-kit@buppan
+```
 
 **Codex**
 
@@ -31,11 +37,11 @@ codex plugin add buppan-kit@buppan
 agy plugin install https://github.com/daishiman/buppan-plugins/tree/main/plugins/buppan-kit
 ```
 
-**Claude Code**
+**Grok**
 
 ```sh
-claude plugin marketplace add daishiman/buppan-plugins
-claude plugin install buppan-kit@buppan
+grok plugin marketplace add daishiman/buppan-plugins
+grok plugin install buppan-kit --trust
 ```
 
 > [!TIP]
@@ -47,69 +53,109 @@ claude plugin install buppan-kit@buppan
 
 | ツール | コマンド |
 |---|---|
+| Claude Code | `claude plugin marketplace update buppan` のあと `claude plugin update buppan-kit@buppan` |
 | Codex | `codex plugin marketplace upgrade buppan` のあと `codex plugin add buppan-kit@buppan` |
 | Antigravity | 入れたときと同じコマンドをもう一度 |
-| Claude Code | `claude plugin marketplace update buppan` のあと `claude plugin update buppan-kit@buppan` |
+| Grok | `grok plugin marketplace update` のあと `grok plugin update buppan-kit` |
 
 ---
 
-## 3. 変更して送る
+## 3. スキルを作る・直す
 
-GitHub Actions は使いません。検査は手元で行い、通ったものだけを送ります。
+スキルは [harness-creator](https://github.com/daishiman/harness-dev) という、スキル作りの手順と検査をまとめた道具で作ります。作りたいことを普段の言葉で伝えると、使っているツールの会話が開き、手順に沿って進みます。
+
+**最初の1回だけ**（Node.js 20 以上、Python 3、Git が必要です。プルリクエストを送る人は GitHub CLI の `gh` も使います）
+
+```sh
+git clone https://github.com/daishiman/buppan-plugins && cd buppan-plugins
+npm run setup
+```
+
+**作る・直す**
+
+```sh
+git switch -c add-profit
+npm run skill -- claude "仕入れ値と販売価格から利益を計算するスキルを作って"
+```
+
+`claude` のところは `codex`・`agy`・`grok` に変えられます。harness-creator をそれぞれのツールに入れておく必要はありません。`npm run setup` が、決まった版をこのフォルダの中（`.harness/`）に用意します。
+
+> [!NOTE]
+> このフォルダでツールを開いて、いつもどおり話しかけても同じ手順で進みます。手順は [AGENTS.md](AGENTS.md) に書いてあり、4つのツールが自動で読みます。
+
+---
+
+## 4. 手元で試す
+
+| 確かめること | コマンド | AI の利用枠 |
+|---|---|---|
+| ファイルの決まりごとと、各ツールに入るか | `npm run check` | 使わない |
+| 検査と送信の仕組みが正しく止まるか | `npm test` | 使わない |
+| 変えたスキルが実際に動くか | `npm run try -- codex "話しかける言葉"` | 使う |
+
+`npm run try` は、普段の設定に何も入れずに、手元のプラグインをその場だけ動かします。言葉を省くと会話の画面が開きます。
+
+---
+
+## 5. 送る
+
+手元と GitHub の両方で同じ検査をします。
 
 ```mermaid
 flowchart LR
-  A["1 ブランチを作る"] --> B["2 スキルを直す<br>版を上げる"]
-  B --> C["3 手元で検査"]
-  C -->|OK| D["4 コミット"]
+  A["1 ブランチを作る"] --> B["2 スキルを作る・直す"]
+  B --> C["3 手元で検査し<br>動かしてみる"]
+  C -->|OK| D["4 プルリクエスト"]
   C -->|NG| B
-  D --> E["5 プルリクエスト"]
-  E --> F["6 GitHubで見て<br>マージ"]
+  D --> E["5 GitHub Actions<br>が検査"]
+  E -->|OK| F["6 中身を見て<br>マージ"]
+  E -->|NG| B
   classDef work fill:#E8F1FB,stroke:#2F6FB3,color:#12324F
   classDef check fill:#FFF3DC,stroke:#C27C0E,color:#4A2F05
   classDef send fill:#E6F4EA,stroke:#2E7D4F,color:#123A24
-  class A,B,D work
-  class C check
-  class E,F send
+  class A,B work
+  class C,E check
+  class D,F send
 ```
 
 | 手順 | コマンド |
 |---|---|
-| 最初の1回だけ | `npm run setup` |
-| 1. ブランチを作る | `git switch -c add-xxx` |
-| 2. スキルを直す | 3つの `plugin.json` の `version` も上げる |
-| 3. 手元で検査 | `npm run check` |
-| 4. コミット | `git add -A && git commit -m "変えたこと"` |
-| 5. プルリクエスト | `npm run pr -- "変更の題名"`（終わると手元は `main` に戻る） |
-| 6. マージしたあと | `git pull --ff-only`（手元の `main` を最新にする） |
+| 版を上げる | `plugins/buppan-kit/.claude-plugin/plugin.json` の `version` を直して `npm run sync` |
+| コミットする | `git add -A && git commit -m "変えたこと"` |
+| プルリクエスト | `npm run pr -- "変更の題名" --why "なぜ変えるのか"` |
+| マージしたあと | `git pull --ff-only` |
 
-> [!NOTE]
-> 検査が NG のときは送信されません。`main` への直接の送信も止まります。
+`npm run pr` は、検査とテストが通ったときだけ送ります。プルリクエストの本文のうち、コミット・変わるスキル・版・検査の結果は自動で入ります。実際に動かした結果や見てほしい点は、画面で書き足します。終わると手元は `main` に戻ります。
 
 > [!CAUTION]
-> 次のものは入れません。
+> このリポジトリは誰でも見られます。次のものは入れません。
 > - パスワード・APIキー・ログイン情報
 > - 取引先や顧客の情報、仕入れや売上の実データ
 
 ---
 
-## 4. フォルダの中身
+## 6. フォルダの中身
 
-**スキルとその定義**（`plugins/buppan-kit/` の中）
+**プラグイン**（`plugins/buppan-kit/` の中）
 
-| ファイル | 役割 |
-|---|---|
-| `skills/` | スキル本体。3つのツールが同じものを読む |
-| `plugin.json` | Antigravity 用の定義 |
-| `.codex-plugin/plugin.json` | Codex 用の定義 |
-| `.claude-plugin/plugin.json` | Claude Code 用の定義 |
+| ファイル | 役割 | 直し方 |
+|---|---|---|
+| `skills/` | スキル本体。4つのツールが同じものを読む | 直接直す |
+| `.claude-plugin/plugin.json` | 名前・版・説明の元。Claude Code と Grok が読む | 直接直す |
+| `.codex-plugin-overrides.json` | 日本語の表示名と紹介文の元 | 直接直す |
+| `plugin.json` | Antigravity などが読む定義 | `npm run sync` が作る |
+| `.codex-plugin/plugin.json` | Codex が読む定義 | `npm run sync` が作る |
 
 **リポジトリ全体の仕組み**
 
 | ファイル | 役割 |
 |---|---|
-| `.agents/plugins/marketplace.json` | Codex 用のプラグイン一覧 |
-| `.claude-plugin/marketplace.json` | Claude Code 用のプラグイン一覧 |
-| `scripts/check.mjs` | 手元の検査 |
-| `scripts/pr.mjs` | 検査してからプルリクエストを作る |
-| `.githooks/pre-push` | 送信の直前に検査を走らせる |
+| `AGENTS.md` | AI に守ってもらう進め方。`CLAUDE.md` はこれを読み込むだけ |
+| `harness.json` | 使う harness-creator の版 |
+| `.claude-plugin/marketplace.json` | Claude Code・Grok 用のプラグイン一覧 |
+| `.agents/plugins/marketplace.json` | Codex 用のプラグイン一覧（`npm run sync` が作る） |
+| `scripts/` | `npm run` で動く道具 |
+| `tests/` | 検査と送信の仕組みのテスト |
+| `.github/workflows/check.yml` | GitHub Actions での検査 |
+| `.github/pull_request_template.md` | プルリクエストの本文の型 |
+| `.githooks/pre-push` | 送信の直前に検査とテストを走らせる |
