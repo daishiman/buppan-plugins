@@ -80,7 +80,8 @@ flowchart LR
 | 2. スキルを直す | 3つの `plugin.json` の `version` も上げる |
 | 3. 手元で検査 | `npm run check` |
 | 4. コミット | `git add -A && git commit -m "変えたこと"` |
-| 5. プルリクエスト | `npm run pr -- "変更の題名"` |
+| 5. プルリクエスト | `npm run pr -- "変更の題名"`（終わると手元は `main` に戻る） |
+| 6. マージしたあと | `git pull --ff-only`（手元の `main` を最新にする） |
 
 > [!NOTE]
 > 検査が NG のときは送信されません。`main` への直接の送信も止まります。
