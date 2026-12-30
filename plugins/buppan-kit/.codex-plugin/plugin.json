@@ -1,0 +1,22 @@
+{
+  "name": "buppan-kit",
+  "version": "0.1.0",
+  "description": "物販の作業を手伝うスキル集",
+  "author": {
+    "name": "daishiman"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "物販キット",
+    "shortDescription": "物販の作業を手伝うスキル集",
+    "longDescription": "物販の作業を手伝うスキル集。今は導入確認と使い方の案内だけが入っています。",
+    "developerName": "daishiman",
+    "category": "Productivity",
+    "capabilities": [
+      "Skills"
+    ],
+    "defaultPrompt": [
+      "物販キットで何ができるか教えて"
+    ]
+  }
+}

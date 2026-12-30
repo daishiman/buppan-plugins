@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+client_secret*.json
+service_account*.json
+token*.json
+# 取引先・顧客のデータや作業用のメモは入れない
+/private/
+/tmp/

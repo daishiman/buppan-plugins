@@ -1,0 +1,10 @@
+{
+  "name": "buppan-plugins",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "git config core.hooksPath .githooks",
+    "check": "node scripts/check.mjs",
+    "pr": "node scripts/pr.mjs"
+  }
+}

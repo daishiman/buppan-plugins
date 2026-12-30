@@ -1,0 +1,9 @@
+#!/bin/sh
+# 送る前に手元で検査する。NGなら送信を止める。
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$ALLOW_MAIN_PUSH" != "1" ]; then
+    echo "main へは直接送れません。ブランチを作って npm run pr を使ってください。" >&2
+    exit 1
+  fi
+done
+exec node scripts/check.mjs

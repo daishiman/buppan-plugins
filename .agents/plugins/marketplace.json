@@ -1,0 +1,20 @@
+{
+  "name": "buppan",
+  "interface": {
+    "displayName": "物販プラグイン"
+  },
+  "plugins": [
+    {
+      "name": "buppan-kit",
+      "source": {
+        "source": "local",
+        "path": "./plugins/buppan-kit"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

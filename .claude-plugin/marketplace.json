@@ -1,0 +1,16 @@
+{
+  "name": "buppan",
+  "owner": {
+    "name": "daishiman"
+  },
+  "metadata": {
+    "description": "物販の仕事で使うプラグイン集"
+  },
+  "plugins": [
+    {
+      "name": "buppan-kit",
+      "source": "./plugins/buppan-kit",
+      "description": "物販の作業を手伝うスキル集"
+    }
+  ]
+}
