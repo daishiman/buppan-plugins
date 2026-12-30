@@ -10,6 +10,7 @@
 2. `npm run setup` で harness-creator を `.harness/` に置く。版は `harness.json` で固定している。
 3. `.harness/plugins/harness-creator/skills/run-build-skill/SKILL.md` を読み、`create`（新規）・`improve`（改善）・`audit`（点検）から選んで進める。
    - 作る場所は `plugins/<プラグイン名>/skills/<スキル名>/`。
+   - 新しいスキルの名前は `run-buppan-` で始める（例: `run-buppan-profit`）。harness-creator の生成器が、`run-` などで始まる名前だけを受け付けるため。
    - 目的、使う場面、完了の条件が依頼から読み取れないときは、作る前に依頼した人へ聞く。
    - `.harness/` の中は読むだけにし、書き換えない。
 4. `plugins/<プラグイン名>/.claude-plugin/plugin.json` の `version` を上げ、`npm run sync` を実行する。

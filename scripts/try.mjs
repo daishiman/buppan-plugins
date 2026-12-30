@@ -23,7 +23,9 @@ try {
   else cpSync(join(root, 'plugins', plugin), join(work, '.agents'), { recursive: true }); // 3つとも .agents/skills/ を読む
   args.push(...(prompt ? tool.once(prompt) : []));
   console.error(`${tool.label} で ${plugin} を動かします`);
-  const r = spawnSync(tool.cmd, args, { cwd: work, stdio: ['inherit', 'inherit', 'inherit'] });
+  // Grok は、信頼していないフォルダのスキルを黙って読まない。`--trust` は普段の設定に記録が残るので、この起動だけ確認を外す
+  const env = name === 'grok' ? { ...process.env, GROK_FOLDER_TRUST: '0' } : process.env;
+  const r = spawnSync(tool.cmd, args, { cwd: work, env, stdio: ['inherit', 'inherit', 'inherit'] });
   if (r.error?.code === 'ENOENT') console.error(`${tool.label}（${tool.cmd}）が入っていません`);
   status = r.status ?? 1;
 } finally { rmSync(work, { recursive: true, force: true }); }

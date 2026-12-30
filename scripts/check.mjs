@@ -131,6 +131,7 @@ const exec = (cmd, args, env) => new Promise((done) => {
   p.on('close', (status) => finish({ status: status ?? 1, text }));
 });
 const plugin = (name) => join(root, 'plugins', name);
+const skillNames = (name) => readdirSync(join(plugin(name), 'skills'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 const CLI = {
   claude: ['Claude Code', () => [
     ['一覧', 'claude', ['plugin', 'validate', '.', '--strict']],
@@ -144,16 +145,21 @@ const CLI = {
   grok: ['Grok', (home) => names.flatMap((n) => [
     [`${n} の検査`, 'grok', ['plugin', 'validate', plugin(n)], { GROK_HOME: home }],
     [`${n} の導入`, 'grok', ['plugin', 'install', plugin(n), '--trust'], { GROK_HOME: home }],
+    // 導入できても、スキルが見えていないことがある。HOME も分け、普段入れているものを数えない
+    [`${n} のスキルが見える`, 'grok', ['inspect'], { GROK_HOME: home, HOME: home }, (text) => skillNames(n)
+      .filter((s) => !text.split('\n').some((l) => l.includes(` ${s} `) && l.includes(`plugin: ${n}`)))],
   ])],
 };
 async function checkTool(part) {
   const [label, steps] = CLI[part];
   const home = mkdtempSync(join(tmpdir(), `buppan-${part}-`));
   try {
-    for (const [what, cmd, args, env] of steps(home)) {
+    for (const [what, cmd, args, env, missing] of steps(home)) {
       const r = await exec(cmd, args, env);
       if (r.missing) return skip(`${label}（${cmd} が入っていません）`);
       if (r.status !== 0) return ng(`${label}: ${what}\n${r.text.trimEnd()}`);
+      const lost = missing?.(r.text) ?? [];
+      if (lost.length) return ng(`${label}: ${what} — 見えていないスキル: ${lost.join(', ')}`);
       ok(`${label}: ${what}`);
     }
   } finally { rmSync(home, { recursive: true, force: true }); }
