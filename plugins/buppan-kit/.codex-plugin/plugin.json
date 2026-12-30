@@ -1,11 +1,10 @@
 {
   "name": "buppan-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "物販の作業を手伝うスキル集",
   "author": {
     "name": "daishiman"
   },
-  "skills": "./skills/",
   "interface": {
     "displayName": "物販キット",
     "shortDescription": "物販の作業を手伝うスキル集",
@@ -18,5 +17,6 @@
     "defaultPrompt": [
       "物販キットで何ができるか教えて"
     ]
-  }
+  },
+  "skills": "./skills/"
 }

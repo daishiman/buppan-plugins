@@ -2,9 +2,16 @@
   "name": "buppan-plugins",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "setup": "git config core.hooksPath .githooks",
+    "setup": "git config core.hooksPath .githooks && node scripts/harness.mjs get",
+    "skill": "node scripts/skill.mjs",
+    "sync": "node scripts/harness.mjs sync",
     "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "try": "node scripts/try.mjs",
     "pr": "node scripts/pr.mjs"
   }
 }
