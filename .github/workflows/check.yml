@@ -1,0 +1,67 @@
+name: 検査
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: 決まりごととテスト
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 版が上がっているかを main と比べるため
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm run check -- --only rules,harness
+      - run: npm test
+
+  tools:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tool: claude, label: Claude Code, npm: "@anthropic-ai/claude-code@2.1.358" }
+          - { tool: codex, label: Codex, npm: "@openai/codex@0.180.0" }
+          - { tool: grok, label: Grok, npm: "@xai-official/grok@1.0.122" }
+          - { tool: agy, label: Antigravity }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: ツールを入れる
+        if: matrix.npm
+        run: npm install -g "$PACKAGE"
+        env:
+          PACKAGE: ${{ matrix.npm }}
+      - name: ツールを入れる（Antigravity 1.6.6）
+        if: matrix.tool == 'agy'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/agy.tar.gz" "$URL"
+          echo "$SHA512  $RUNNER_TEMP/agy.tar.gz" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/agy.tar.gz" -C "$RUNNER_TEMP/bin" antigravity
+          mv "$RUNNER_TEMP/bin/antigravity" "$RUNNER_TEMP/bin/agy"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        env:
+          URL: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.6-5246849309868032/linux-x64/cli_linux_x64.tar.gz
+          SHA512: c094bc26f28e5fe1808ad9dc68362cb1e3d3baa02ddbc7431da85aee76a240887556cb34f412810cc953851b32e5cb9667013795d574b1bcfbb637c89f49c96a
+      - run: npm run check -- --only ${{ matrix.tool }}

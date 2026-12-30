@@ -12,3 +12,6 @@ token*.json
 # 取引先・顧客のデータや作業用のメモは入れない
 /private/
 /tmp/
+# harness-creator の置き場（npm run setup が取ってくる）
+/.harness/
+__pycache__/

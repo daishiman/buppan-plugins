@@ -1,0 +1,14 @@
+{
+  "output_language": "ja",
+  "portable_manifest": true,
+  "interface": {
+    "displayName": "物販キット",
+    "shortDescription": "物販の作業を手伝うスキル集",
+    "longDescription": "物販の作業を手伝うスキル集。今は導入確認と使い方の案内だけが入っています。",
+    "developerName": "daishiman",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "物販キットで何ができるか教えて"
+    ]
+  }
+}

@@ -1,10 +1,26 @@
 {
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buppan-kit",
-  "displayName": "物販キット",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "物販の作業を手伝うスキル集",
   "author": {
     "name": "daishiman"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "物販キット",
+        "shortDescription": "物販の作業を手伝うスキル集",
+        "longDescription": "物販の作業を手伝うスキル集。今は導入確認と使い方の案内だけが入っています。",
+        "developerName": "daishiman",
+        "category": "Productivity",
+        "capabilities": [
+          "Skills"
+        ],
+        "defaultPrompt": [
+          "物販キットで何ができるか教えて"
+        ]
+      }
+    }
   }
 }
