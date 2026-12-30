@@ -1,4 +1,4 @@
-// harness-creator（スキルを作る・直すための道具）を、harness.json に書いた版で .harness/ に置き、呼び出す。
+// harness-creator（プラグインとスキルを作る・直すための道具）を、harness.json に書いた版で .harness/ に置き、呼び出す。
 // 使うツールやパソコンが違っても、GitHub Actions でも、同じ版で同じ結果になるようにするため。
 // 使い方: node scripts/harness.mjs get | sync | sync --check
 import { spawnSync } from 'node:child_process';

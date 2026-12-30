@@ -52,14 +52,16 @@ function checkRules() {
     const skillsDir = join(root, 'plugins', name, 'skills');
     const skills = existsSync(skillsDir)
       ? readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : [];
+    if (found.length && !found.some(([f, j]) => f.startsWith('.claude-plugin/') && j.author?.name)) ng(`${name}/.claude-plugin/plugin.json: author（作った人の名前）がありません`);
     if (skills.length === 0) ng(`${name}: skills/ にスキルがありません`);
     for (const s of skills) {
       const rel = `plugins/${name}/skills/${s}/SKILL.md`;
       if (!existsSync(join(root, rel))) { ng(`${rel} がありません`); continue; }
       const fm = readFileSync(join(root, rel), 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
       if (!fm) { ng(`${rel}: 先頭の --- で囲む欄がありません`); continue; }
-      if (fm.match(/^name:\s*(.+)$/m)?.[1].trim() !== s) ng(`${rel}: name がフォルダ名と違います`);
-      if (!fm.match(/^description:\s*\S/m)) ng(`${rel}: description がありません`);
+      // harness-creator の生成器は値を "" で囲むので、囲みの有無はどちらも通す
+      if (fm.match(/^name:\s*(["']?)(.+?)\1\s*$/m)?.[2] !== s) ng(`${rel}: name がフォルダ名と違います`);
+      if (!fm.match(/^description:[ \t]*["']?[^\s"']/m)) ng(`${rel}: description がありません`);
     }
     if (errors.length === before) ok(`${name} ${versions[name]}（スキル ${skills.length} 件）`);
   }

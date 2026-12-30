@@ -1,4 +1,4 @@
-// harness-creator を使って、スキルを作る・直す・点検する会話を始める。
+// harness-creator を使って、プラグインやスキルを作る・直す・点検する会話を始める。
 // 使い方: npm run skill -- <claude | codex | agy | grok> "作りたいこと・直したいこと"
 import { spawnSync } from 'node:child_process';
 import { getHarness, harnessPath, root } from './harness.mjs';

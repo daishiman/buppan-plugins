@@ -1,8 +1,9 @@
 // わざと壊した写しで、検査が止めることを確かめる
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { harnessPath, root } from '../scripts/harness.mjs';
 import { makeRepo } from './repo.mjs';
 
 const P = 'plugins/buppan-kit';
@@ -64,6 +65,34 @@ test('一覧に載っていないプラグインがあると止まる', (t) => {
   const repo = makeRepo(t);
   repo.write('plugins/extra/skills/a/SKILL.md', '---\nname: a\ndescription: a\n---\n');
   stops(repo, 'rules', /marketplace\.json: 一覧/);
+});
+
+test('harness-creator で新しいプラグインを丸ごと作れる。作者名と一覧への追加を忘れると止まる', (t) => {
+  const repo = makeRepo(t);
+  const name = 'buppan-sample';
+  const generate = (kind, itemName, more = {}) => {
+    const spec = join(repo.box, `${kind}.json`);
+    writeFileSync(spec, JSON.stringify({
+      name: itemName, kind, description: '試し用', goal: '結果を表で返す', why: '同じ確認を繰り返さないため', completion: ['表が返る'],
+      effort: 'inherit', resources: { time_seconds: null, token_limit: null, pace: 'quick', avoid_stopping: '不明な点は聞く' },
+      verification: { max_retries: 1 }, ...more,
+    }));
+    const r = repo.run('python3', ['-I', join(root, harnessPath, 'skills/run-build-skill/scripts/render-frontmatter.py'),
+      '--spec', spec, '--target-dir', join(repo.dir, 'plugins', name), '--owner', 'test']);
+    assert.equal(r.status, 0, r.text);
+  };
+  mkdirSync(join(repo.dir, 'plugins', name));
+  generate('skill', 'run-buppan-sample');
+  generate('plugin-composition', name, { components: [{ kind: 'skill', name: 'run-buppan-sample' }] });
+  stops(repo, 'rules', /author（作った人の名前）がありません[\s\S]*marketplace\.json: 一覧/);
+
+  const add = (file, change) => { const j = JSON.parse(repo.read(file)); change(j); repo.write(file, JSON.stringify(j, null, 2)); };
+  add(`plugins/${name}/.claude-plugin/plugin.json`, (j) => { j.author = { name: 'test' }; });
+  add('.claude-plugin/marketplace.json', (j) => { j.plugins.push({ name, source: `./plugins/${name}`, description: '試し用' }); });
+  assert.equal(repo.run('node', ['scripts/harness.mjs', 'sync']).status, 0);
+  const r = repo.check('rules,harness');
+  assert.equal(r.status, 0, r.text);
+  assert.match(r.text, /buppan-sample: 新しいプラグイン/);
 });
 
 test('秘密情報があると止まり、値は表示しない', (t) => {
