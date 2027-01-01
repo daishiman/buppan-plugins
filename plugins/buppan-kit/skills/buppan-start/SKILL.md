@@ -1,6 +1,16 @@
 ---
 name: buppan-start
+kind: ref
+version: 0.1.0
+owner: daishiman
+source: internal
+source-tier: internal
 description: 物販キットが正しく入っているかを確かめたいとき、物販キットで何ができるかを知りたいときに使う。
+completeness_exempt:
+  - "references: 案内の手順が短く、このファイルに全部ある。"
+  - "prompts: 案内だけで、ほかの担当へ渡す文を持たない。"
+  - "schemas: 答えは短い文で、形はこのファイルにある。"
+  - "manifest: 1回読んで答えるだけで、続く工程が無い。"
 ---
 
 # 物販キットの確認と案内
@@ -13,6 +23,7 @@ description: 物販キットが正しく入っているかを確かめたいと�
 物販キット <version> が入っています。
 使えるスキル:
 - <name>: <description をやさしく1文で>
+店とはまだつながっていません。店の操作、購入、返金は人がします。
 ```
 
 ## 守ること

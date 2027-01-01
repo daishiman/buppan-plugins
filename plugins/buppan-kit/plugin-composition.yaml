@@ -1,0 +1,46 @@
+{
+  "name": "buppan-kit",
+  "description": "物販の作業を手伝うスキル集",
+  "version": "0.5.0",
+  "kind": "plugin-composition",
+  "owner": "daishiman",
+  "contract": {
+    "intent": "使う人ごとにAIツールが違う。同じ手順と同じ表を読めば、だれが頼んでも同じ判断になる。",
+    "interface": {
+      "entrypoints": [
+        "skills/buppan-start/SKILL.md",
+        "skills/run-buppan-mujaiko/SKILL.md",
+        "skills/run-buppan-sheet/SKILL.md",
+        "skills/run-buppan-teian/SKILL.md"
+      ]
+    },
+    "invariant": [
+      "外部へ変更を送る場合は対象と承認を確かめる。意図しない通知や公開を避けるため。",
+      "秘密を扱う場合はホストの資格情報機構に置き、成果物とログへの転記を避ける。配布先から値に触れられないようにするため。",
+      "取り消せない操作の前には、対象と人の承認を確かめる。作業を復元できないため。"
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "skill",
+      "ref": "skills/buppan-start/SKILL.md",
+      "tier": "core"
+    },
+    {
+      "kind": "skill",
+      "ref": "skills/run-buppan-mujaiko/SKILL.md",
+      "tier": "core"
+    },
+    {
+      "kind": "skill",
+      "ref": "skills/run-buppan-sheet/SKILL.md",
+      "tier": "core"
+    },
+    {
+      "kind": "skill",
+      "ref": "skills/run-buppan-teian/SKILL.md",
+      "tier": "core"
+    }
+  ],
+  "dependencies": []
+}

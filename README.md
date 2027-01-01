@@ -15,7 +15,7 @@
 
 ## 1. 入れる
 
-使っているツールの欄だけ実行します。
+使っているツールの欄だけ実行します。表の計算に [Node.js](https://nodejs.org/) 22 以上を使うので、先に入れておきます（見本を試すだけでも要ります）。
 
 **Claude Code**
 
@@ -46,6 +46,9 @@ grok plugin install buppan-kit --trust
 
 > [!TIP]
 > 入れたら新しい会話を開き、「物販キットで何ができるか教えて」と聞くと、入っている版と使えるスキルが返ってきます。
+> 続けて「物販の表につなぎたい」と話しかけると、Googleスプレッドシートにつなぐ準備を1つずつ案内します。管理者から招待の文をもらった人は、その合い言葉を貼って「物販キットをこれで始めたい」と話しかけてください。
+> 表がまだ無い人は、「見本で無在庫販売を試したい」と話しかけると、作り物の値で流れを一通り試せます。
+> 使いにくい所は、「ここが使いにくい」と話しかけると、管理者に渡す文を一緒に作ります。ふつうの文章作りと受け取られたら、頭に「物販キットで」と付けてください。
 
 ---
 
@@ -146,8 +149,12 @@ flowchart LR
 | `skills/` | スキル本体。4つのツールが同じものを読む | 直接直す |
 | `.claude-plugin/plugin.json` | 名前・版・説明の元。Claude Code と Grok が読む | 直接直す |
 | `.codex-plugin-overrides.json` | 日本語の表示名と紹介文の元 | 直接直す |
-| `plugin.json` | Antigravity などが読む定義 | `npm run sync` が作る |
-| `.codex-plugin/plugin.json` | Codex が読む定義 | `npm run sync` が作る |
+| `README.md` | 頼み方の例とスキルの対応 | 直接直す |
+| `assets/sample/` | 作り物の見本の表。実際の値は入れない | 直接直す |
+| `assets/chumon-mail.gs` | 店の注文メールを見て表に知らせる Google Apps Script。初めは切ってある | 直接直す |
+| `plugin-composition.yaml`、`references/package-contract.json` | 中に入れたスキルの一覧。配る前の検査が読む | スキルを増やしたら直す |
+| `plugin.json` | Codex・Antigravity などが読む定義 | `npm run sync` が作る |
+| `.codex-plugin/plugin.json` | Codex 用の定義の控え | `npm run sync` が作る |
 
 **リポジトリ全体の仕組み**
 

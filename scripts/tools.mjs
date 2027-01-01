@@ -21,4 +21,11 @@ export const TOOLS = {
     once: (p) => ['-p', p],
   },
 };
+// Volta で入れた node から起動すると、この印が子に引き継がれる。印があると、PATH の並びによっては
+// node の中継が自分を呼び続け、処理が増え続ける。ツールは印の無い、普段と同じ状態で起動する
+export function toolEnv(add = {}) {
+  const env = { ...process.env, ...add };
+  delete env._VOLTA_TOOL_RECURSION;
+  return env;
+}
 export const toolNames = Object.keys(TOOLS).join(' | ');

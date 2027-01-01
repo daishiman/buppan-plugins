@@ -1,0 +1,20 @@
+# 無在庫販売の手順の索引。頼まれた段の1枚だけを読む
+resources:
+  - file: sources.md
+    topic: 情報をどこから取るか、仕入れ先の一覧と店の注文の一覧の使い方、注文のメールから知る方法
+    read_when: 取り方を聞かれたとき、一覧（CSV）を落としたと言われたとき
+  - file: find.md
+    topic: 商品を探す、計算する、出すかを選ぶ
+    read_when: まだ売れていない商品を、探すか判断するとき
+  - file: listing.md
+    topic: 出品の文、非公開での登録、公開の前の確かめ
+    read_when: 承認された商品を店に出すとき
+  - file: watch.md
+    topic: 在庫と仕入れ値の見直し、止める、値段を変える、在庫を戻す
+    read_when: 出している商品を見直すとき、販売を止めたいとき
+  - file: sold.md
+    topic: 仕入れる前の確かめ、検品、発送、記録、仕入れできないとき
+    read_when: 注文が入った後
+  - file: sample.md
+    topic: 作り物の見本で1周試す
+    read_when: 表がまだ無いとき
