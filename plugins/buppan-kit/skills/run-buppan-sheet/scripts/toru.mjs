@@ -1,10 +1,10 @@
 // まとまったファイル（CSV）から取り込む。take＝仕入れ先の一覧をふるいにかける、orders＝店の注文の一覧と照らす
 // 外から落としたファイルなので、中身は「値」としてだけ扱う。使う列だけを取り出し、ほかの列（購入者の名前や住所など）は捨てる
 import { readFileSync, statSync } from 'node:fs';
+import { ASK, Stop, USAGE, blank, fail as stop } from './kiso.mjs';
 
-const USAGE = 2, ASK = 4;
-const fail = (message, next, code = ASK) => { throw Object.assign(new Error(message), { next, code, stop: true }); };
-const blank = (v) => v === '' || v === undefined || v === null;
+// 取り込みで止まるのは、たいてい人に聞けば進む所
+const fail = (message, next, code = ASK) => stop(message, next, code);
 const LIMIT = 50 * 1024 * 1024;
 
 // ---- ファイルを読む ----
@@ -95,7 +95,7 @@ function load(path, words, map, need, about) {
   try {
     if (path !== '-') { const s = statSync(path); if (!s.isFile()) throw new Error('not a file'); if (s.size > LIMIT) fail('ファイルが大きすぎます（50MBまで）', 'ジャンルなどで分けて落としてもらう'); seen = s.mtime; }
     bytes = readFileSync(path === '-' ? 0 : path);
-  } catch (e) { if (e.stop) throw e; fail('ファイルを開けません', '名前と場所を確かめる。Excelの形（.xlsx）なら、CSVで保存し直してもらう', USAGE); }
+  } catch (e) { if (e instanceof Stop) throw e; fail('ファイルを開けません', '名前と場所を確かめる。Excelの形（.xlsx）なら、CSVで保存し直してもらう', USAGE); }
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) fail('CSVではなく、Excelの形（.xlsx）か、まとめた形（.zip）です', 'zip なら開く。Excelの形なら「CSV UTF-8」で保存し直してもらう');
   const [head = [], ...rows] = csv(decode(bytes));
   const at = columnsOf(head, words, map, need, about);

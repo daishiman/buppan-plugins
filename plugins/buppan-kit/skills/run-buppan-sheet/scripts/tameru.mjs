@@ -2,16 +2,12 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { blank, headsOf, readJson } from './kiso.mjs';
 
-const blank = (v) => v === '' || v === undefined || v === null;
 const records = (rows) => rows.slice(2).filter((r) => r.some((v) => !blank(v)))
   .map((r) => Object.fromEntries(rows[1].map((h, i) => [h, r[i] ?? ''])));
 const ID = '記録の番号';
-export const HEADS = {
-  できごと: [ID, '記録した日時', 'きっかけ', '言った人', '店の番号', '注文番号', '商品の番号', '状態', '売れた日時', '売値', '仕入れ先のURL', '仕入れ直前の値段（税抜）', '仕入れ直前の在庫', '仕入れてよいと答えた人', '仕入れた日', '実際の仕入れ値（税抜）', '検品した日', '発送した日', '送料と梱包（実際）', '店の手数料（実際）', 'その他の費用', '入金した日', '返金した金額', '理由'],
-  価格の記録: ['日時', '商品の番号', '仕入れ値（税抜）', '在庫', '読めたか', '取った場所', '商品名', '売値の案', '残る金額', '判定', '理由', ID],
-  提案: ['日時', '書いた人', '種類', '内容', '理由', '状態', '返事', ID],
-};
+export const HEADS = Object.fromEntries(['できごと', '価格の記録', '提案'].map((name) => [name, headsOf(name)]));
 export const MONEY = ['売値', '仕入れ直前の値段（税抜）', '実際の仕入れ値（税抜）', '送料と梱包（実際）', '店の手数料（実際）', 'その他の費用', '返金した金額'];
 export const DAYS = ['売れた日時', '仕入れた日', '検品した日', '発送した日', '入金した日'];
 const ABOUT = [ID, '記録した日時', 'きっかけ', '言った人', '理由', '注文番号']; // 記録そのものの説明。「注文」には重ねない
@@ -41,10 +37,11 @@ export const rules = (file) => readFileSync(file, 'utf8').split('\n').filter((l)
 });
 
 // ---- 控えてから送る ----
+// 貼り付けのフォルダと作業フォルダが同じだと、同じ控えが2回見つかる
 function boxed(t) {
   return t.boxes.flatMap((dir) => { try { return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)); } catch { return []; } })
-    .flatMap((file) => { try { return [{ ...JSON.parse(readFileSync(file, 'utf8')), file }]; } catch { return []; } })
-    .filter((r) => t.mine(r)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    .flatMap((file) => { try { return [{ ...readJson(file), file }]; } catch { return []; } })
+    .filter((r, i, list) => t.mine(r) && list.findIndex((x) => x.id === r.id) === i).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 // 同じ瞬間に2つ溜めても、番号の順が起きた順になる
 let last = 0;
@@ -120,7 +117,7 @@ export function release(t, all, r, ctx) {
     if (!e.shelved) shelve({ ...t, now: () => r.at }, r.said, e.message);
   }
   // 溜まった物は、同じ番号の控えとして残っていることがある
-  try { if (JSON.parse(readFileSync(r.file, 'utf8')).said) rmSync(r.file, { force: true }); } catch { /* もう無い */ }
+  try { if (readJson(r.file).said) rmSync(r.file, { force: true }); } catch { /* もう無い */ }
 }
 
 // ---- 価格の記録 ----

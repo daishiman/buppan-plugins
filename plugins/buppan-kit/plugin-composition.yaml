@@ -1,7 +1,7 @@
 {
   "name": "buppan-kit",
   "description": "物販の作業を手伝うスキル集",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "kind": "plugin-composition",
   "owner": "daishiman",
   "contract": {

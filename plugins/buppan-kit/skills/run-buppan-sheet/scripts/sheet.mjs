@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // 物販の「設定の表」と「作業の表」を読み書きする。どのAIツールから動かしても同じ結果になるよう、判定はここで行う。
-// 開くのは connect で決めた2つの表だけ。書けるのは作業の表の末尾に1行足すことだけ。
+// 読み書きするのは、connect で決めた2つの表と、make で作った表だけ。値は末尾に足すだけで、書き換えも削除もしない。
+// 表を作る、足りないシート・列・行を足すのは make（tsukuru.mjs）。
 // 「頼みごと」は返事をもらった後に足す。「できごと」「価格の記録」「提案」は、普段の作業のついでに溜める（references/tameru.md）。
 // 使い方: node sheet.mjs help
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ASK, KIT, NOT_CONNECTED, Stop, USAGE, askFirst, blank, codeOf, dig, headsOf, readJson, saveJson, sheetOf } from './kiso.mjs';
 import * as tameru from './tameru.mjs';
 import * as toru from './toru.mjs';
+import * as tsukuru from './tsukuru.mjs';
 import * as tsunagu from './tsunagu.mjs';
+import { letter } from './xlsx.mjs';
 
 const HELP = `使い方:
   status                                   表につながるかを確かめ、次にすることを1つ示す
@@ -24,6 +27,14 @@ const HELP = `使い方:
   invite --way <社内/社外も/1人/貼り付け> [--link <接続ファイルの置き場>]
                                            管理者が、使う人に送る招待の文を作る
   folder [--all]                           今のフォルダに案内を置く。頼まれなくても溜まるようになる。--all は全部のフォルダ（本人に聞いてから）
+  make --list                              作れる表の一覧と、作った表のURLを見せる
+  make [表の名前…] [--shop <店の名前>]     表を作る。今ある表には、足りないシート・列・行だけを足す。名前なしは設定の表と作業の表
+      先に内容を見せる。本人の返事の後に --confirm <合い言葉> を付ける
+      --values <JSON> 始めの値 / --sample 見本の行も入れる / --template <JSON> 自分で作ったひな形
+      --out <フォルダ> つなげないときの予備。ファイルで作り、後でGoogleスプレッドシートにする / --have "<表の名前>=<URL>" 人が作った表を覚える
+  read <シート名> --table <表の名前>       設定の表と作業の表のほかの表を読む
+  add <シート名> --table <表の名前> --in <JSONファイルか ->
+                                           その表の末尾に行を足す。先に下書きを見せる
   read <シート名> [--last 件数]            シートを読む（はじめは最後の50件）
   read <シート名> --stdin                  表からコピーした文字を標準入力で受け取り、同じ判定をする
   calc --in <JSONファイルか ->             候補1件の金額と「商品」に貼る行を出す。見た値は「価格の記録」に溜める
@@ -43,36 +54,11 @@ const HELP = `使い方:
                                            書かずに、表へ貼り付ける1行を作る
 すること: 非公開で登録 / 説明を直す / 在庫を0にする / 値段を変える / 在庫を増やす`;
 
-// シート名と、2行目の見出しの先頭。ここが違えば、列がずれているとみなして止まる
+// 使うシートと、見出しの先頭から何列が合っていれば使ってよいか。違えば、列がずれているとみなして止まる
+const book = (label, need) => ({ label, sheets: Object.fromEntries(Object.entries(need).map(([name, n]) => [name, headsOf(name).slice(0, n)])) });
 const BOOKS = {
-  settings: {
-    label: '設定の表',
-    sheets: {
-      店の情報: ['番号', '項目', '値', '状態'],
-      基準: ['番号', '項目', '対象', '値', '単位', '何に使うか', '状態', '聞く場所', '使い始める日', '決めた人', '最小', '最大'],
-      出品先: ['番号', '出品先', '店のURL', '使うか', 'つなぎ方', 'つなげないとき', '画面操作（AIがブラウザを動かす）', '登録したときの状態', '公開を押す人', '手数料の率', '手数料の定額（円）', '状態', '鍵を入れたか', '鍵の期限', '注意', '根拠のURL', '確認日', 'あと何が要るか'],
-      見るサイト: ['番号', '名前', 'URL', '役割'],
-      組み合わせ: ['番号', '出品先', '仕入れ先', '判定'],
-      試算: ['仕入れ値（税抜）', '仕入れ値（税込）', '単価の範囲内か', 'BASEで必要な売値', 'BASEで残る金額'], // 見出しだけ4行目にある
-      承認: ['頼みごとの番号', '店の番号', '商品の番号', 'すること', '新しい値'],
-      文章の型: ['番号', '使う場面', '型'],
-      認めた気づき: ['番号', '場面', '学び', '根拠', '見直す日', '認めた人'],
-      必要な版: ['プラグインの名前', '版', '必ず更新するか', '配った日'],
-      変更の記録: ['記録の番号', '日時', '変えた番号', '前の値', '新しい値'],
-    },
-  },
-  work: {
-    label: '作業の表',
-    sheets: {
-      商品: ['番号', '商品名', 'ジャンル', '仕入れ先', '仕入れ先のURL', '出品先', '仕入れ値（税抜）', '売れた値段（真ん中の値）', '売れた記録の件数', '相場の出どころ', '売値の案（税込）', '送料と梱包', '広告費などの見込み', '手数料の率', '手数料の定額', '残る金額', '使った基準', '残す金額の基準', '結果', '画像を使ってよいか', '在庫', '最低注文額', '状態', '担当者', '承認した人', '調べた日時', '店の番号', '消費税の納め方', '割合（%）', '消費税の見込み', '差額（税込同士）', '残す金額の数え方', '必要な件数', '今の最安値（税込）', '説明文', '画像の置き場', '承認した日時', '承認した売値', '店の商品番号', '店で確かめた日時', 'メモ'],
-      頼みごと: ['番号', '頼んだ日時', '店の番号', '商品の番号', 'すること', '新しい値', '理由', '頼んだ人', '承認が要るか', '状態', '実行した日時', '結果'],
-      注文: ['注文番号', '商品の番号', '売れた日時'],
-      価格の記録: ['日時', '商品の番号', '仕入れ値（税抜）', '在庫', '読めたか'],
-      お知らせ: ['日時', '何が起きたか', '商品の番号'],
-      提案: ['日時', '書いた人', '種類', '内容'],
-      できごと: tameru.HEADS.できごと.slice(0, 8),
-    },
-  },
+  settings: book('設定の表', { 店の情報: 4, 基準: 12, 出品先: 18, 見るサイト: 4, 組み合わせ: 4, 試算: 5, 承認: 5, 文章の型: 3, 認めた気づき: 6, 必要な版: 4, 変更の記録: 5 }),
+  work: book('作業の表', { 商品: 41, 頼みごと: 12, 注文: 3, 価格の記録: 5, お知らせ: 3, 提案: 4, できごと: 8 }),
 };
 // value: none=値は要らない / text=文 / int=1以上の整数 / 数=その値に決まる
 const ACTIONS = {
@@ -83,18 +69,13 @@ const ACTIONS = {
   在庫を増やす: { value: 'int', approval: true },
 };
 
-class Stop extends Error {
-  constructor(message, next, code = 1, missing = false) { super(message); Object.assign(this, { next, code, missing }); }
-}
-const USAGE = 2, NOT_CONNECTED = 3, ASK = 4;
-
 // ---- このパソコンの設定 ----
 const { configDir } = tsunagu;
 const configFile = () => join(configDir(), 'sheets.json');
 function loadConfig() {
   if (!existsSync(configFile())) return null;
   try {
-    const c = JSON.parse(readFileSync(configFile(), 'utf8'));
+    const c = readJson(configFile());
     if (c.settings && c.work) return c;
   } catch { /* 下でまとめて伝える */ }
   throw new Stop(`覚えている表の情報を読めません: ${configFile()}`, 'connect をやり直す', NOT_CONNECTED);
@@ -134,6 +115,7 @@ function nextStep(said) {
   if (/unable to parse range/i.test(said)) return 'そのシートが表に無い。設定の表と作業の表のURLが逆でないか、シートの名前が変わっていないかを確かめる';
   // 通信の失敗の文にも token という語が入るので、ログインより先に見分ける
   if (/dial tcp|no such host|connection (refused|reset)|network is|i\/o timeout|deadline exceeded|operation not permitted|proxyconnect|tls handshake/i.test(said)) return '通信できていない。コマンドの通信を許可して、もう一度動かす';
+  if (/has not been used in project|it is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(said)) return '接続を作ったプロジェクトで、要るAPIが有効になっていない。管理者が references/setup.md の「管理者が最初に1回すること」の3で4つとも有効にし、数分待ってからもう一度動かす';
   const step = tsunagu.authStep(said);
   if (step) return step;
   if (/credential|log ?in|token|unauthenticated/i.test(said)) return tsunagu.nextOf(loadConfig());
@@ -150,18 +132,8 @@ function parse(r, what) {
   }
   return j;
 }
-function findRange(j) {
-  if (!j || typeof j !== 'object') return null;
-  if (Array.isArray(j.values) || typeof j.range === 'string') return j;
-  for (const c of [j.structuredContent, j.content, ...(Array.isArray(j.content) ? j.content : [])]) {
-    const hit = findRange(typeof c?.text === 'string' ? tryJson(c.text) : c);
-    if (hit) return hit;
-  }
-  return null;
-}
-const tryJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 function getRows(id, name) {
-  const found = findRange(parse(gws(['sheets', 'get_values', '--spreadsheetId', id, '--range', name]), `「${name}」を読む`));
+  const found = dig(parse(gws(['sheets', 'get_values', '--spreadsheetId', id, '--range', name]), `「${name}」を読む`), (j) => (Array.isArray(j.values) || typeof j.range === 'string') && j);
   if (!found) throw new Stop(`「${name}」の返事の形が、知っている形と違います`, 'gwscli の使い方が変わった見込み。プラグインの管理者に伝える', NOT_CONNECTED);
   return (found.values ?? []).map((r) => r.map((c) => (c === null || c === undefined ? '' : typeof c === 'string' ? c.trim() : c)));
 }
@@ -185,7 +157,6 @@ function checkHeader(name, rows) {
   const bad = want.findIndex((h, i) => got[i] !== h);
   if (bad !== -1) throw new Stop(`「${name}」の${line}行目の見出しが違います。${bad + 1}列目は「${want[bad]}」のはずが「${got[bad] ?? ''}」です`, '列がずれているおそれがあるので、使わずに、表の見出しを直してもらう', ASK, rows.flat().every(blank));
 }
-const blank = (v) => v === '' || v === undefined || v === null;
 // 単位は列ごとに許す。途中の文字を消して別の数にしない。
 export function toNumber(v, unit = '') {
   const s = String(v ?? '').trim().replace(/[０-９，．％￥]/g, (c) => c.normalize('NFKC'));
@@ -224,7 +195,8 @@ const day = (v) => {
   const date = dateTime(String(v).replace(/^(\d{4})年(\d+)月(\d+)日$/, '$1-$2-$3'), true);
   return date && now(date).slice(0, 10);
 };
-const CHOICES = { K07: ['はい', 'いいえ'], K19: ['はい', 'いいえ'], K22: ['実額', '割合'], K24: ['残る金額', '差額'] };
+// 単位が「はい/いいえ」のような形の基準は、その中から選ぶ
+const CHOICES = Object.fromEntries(sheetOf('基準').rows.filter((r) => r[4].includes('/')).map((r) => [r[0], r[4].split('/')]));
 export function judge(rows, today = now().slice(0, 10)) {
   const list = rows.slice(2).filter((r) => !blank(r[0])).map((r) => {
     const [id, item, scope, value, unit, , state, , from, , min, max] = r;
@@ -292,14 +264,16 @@ const same = (a, b) => {
   return plain(a) === plain(b);
 };
 // 控えを重ねた物を渡すと、控えが「表に届いた」ように見えて消えるので、いつも表そのものを読む
-function store(o, reader) {
-  const work = o.from ? '' : needConfig().work, read = reader.plain ?? reader;
+// 使う表が決まる前に聞いた話（log だけ）の印。次に読めた表（見本は除く）へ送る
+const UNDECIDED = '未定';
+function store(o, reader, early = false) {
+  const work = o.from ? '' : early && !loadConfig() ? UNDECIDED : needConfig().work, read = reader.plain ?? reader;
   let shop = ''; if (o.from) try { shop = infoRow(read('店の情報'), 'N01')[2] ?? ''; } catch { /* 店が分からない間の控えは 'from' だけで持つ */ }
   const key = work || (shop ? `from:${shop}` : 'from');
   return {
     // 貼り付けのフォルダを別の店に使い回しても、前の店の控えを出さない
-    from: o.from, key, mine: (r) => r.key === key || (shop !== '' && r.key === 'from' && [undefined, '', shop].includes(r.rec?.店の番号)), read, same, day, time: (v) => dateTime(v, true)?.getTime() ?? NaN, now, say: (s) => console.log(s),
-    boxes: o.from ? [join(o.from, 'buppan-控え')] : [join(configDir(), '控え'), join(process.cwd(), 'buppan-控え')],
+    from: o.from, key, mine: (r) => r.key === key || (r.key === UNDECIDED && shop !== 'SHOP-99') || (shop !== '' && r.key === 'from' && [undefined, '', shop].includes(r.rec?.店の番号)), read, same, day, time: (v) => dateTime(v, true)?.getTime() ?? NaN, now, say: (s) => console.log(s),
+    boxes: [...(o.from ? [join(o.from, 'buppan-控え')] : []), join(configDir(), '控え'), join(process.cwd(), 'buppan-控え')],
     append: (name, row) => parse(gws(['sheets', 'append_values', '--spreadsheetId', work, '--range', `${name}!A2`, '--values', JSON.stringify([row])]), `「${name}」に足す`),
   };
 }
@@ -308,6 +282,11 @@ const isSample = (readTable) => { const i = readTable('店の情報'); return /^
 function aside(work) {
   try { work(); } catch (e) { console.log(`記録だけできなかった（${hide(String(e.message))}）。上の結果は使ってよい。`); }
 }
+function keepPrice(o, readTable, input, rec, name, limit) {
+  const cost = yen(input.G), stock = toNumber(input.U, '個'), read = stock === 0 || (cost !== null && stock !== null);
+  tameru.keepPrice(store(o, readTable), { ...rec, '仕入れ値（税抜）': cost ?? '', 在庫: stock ?? '不明', 読めたか: read ? 'はい' : 'いいえ' },
+    `${name} 仕入れ値 ${cost ?? '不明'}・在庫 ${stock ?? '不明'}${rec.判定 ? `・${rec.判定}` : ''}`, limit);
+}
 function keepSeen(o, readTable, input, p, result, known, limit) {
   if (isSample(readTable)) { console.log('溜めていない: 見本のため'); return; }
   if (blank(input.Z)) { console.log('溜めていない: 調べた日時が無い。もしもの計算なら、このままでよい。見た値なら、調べた日時を足して渡し直す'); return; }
@@ -315,21 +294,20 @@ function keepSeen(o, readTable, input, p, result, known, limit) {
   if (!at || at > new Date()) { console.log('溜めていない: 調べた日時が読めないか未来。2027-01-31 09:30 の形で渡し直す'); return; }
   if (blank(place)) { console.log('溜めていない: どこで見た値か分からない。仕入れ先のURLか名前を足して渡し直す'); return; }
   checkText('商品名', String(p.B ?? '')); checkText('仕入れ先', String(place));
-  const cost = yen(input.G), stock = toNumber(input.U, '個');
-  tameru.keepPrice(store(o, readTable), {
-    日時: now(at), 商品の番号: known ? p.A : '', '仕入れ値（税抜）': cost ?? '', 在庫: stock ?? '不明', 読めたか: stock === 0 || (cost !== null && stock !== null) ? 'はい' : 'いいえ', 取った場所: place,
+  const id = known ? p.A : '';
+  keepPrice(o, readTable, input, {
+    日時: now(at), 商品の番号: id, 取った場所: place,
     商品名: p.B ?? '', 売値の案: p.K ?? '', 残る金額: result.m.left ?? '', 判定: result.use, 理由: result.reasons.join('、'),
-  }, `${known ? p.A : cell(p.B)} 仕入れ値 ${cost ?? '不明'}・在庫 ${stock ?? '不明'}・${result.use}`, blank(p.E) ? 0 : limit); // 店の名前だけでは、同じ商品が続けて読めないのか分からない
+  }, id || cell(p.B), blank(p.E) ? 0 : limit); // 店の名前だけでは、同じ商品が続けて読めないのか分からない
 }
 function keepUnread(o, readTable, input) {
   try { if (isSample(readTable)) return; } catch (e) { if (!(e instanceof Stop)) throw e; }
   const at = dateTime(input.Z), place = [input.E, input.D].find((v) => !blank(v)) ?? '';
   if (blank(input.Z) || !at || at > new Date() || (blank(input.A) && blank(place))) return;
-  const cost = yen(input.G), stock = toNumber(input.U, '個');
-  tameru.keepPrice(store(o, readTable), {
-    日時: now(at), 商品の番号: input.A ?? '', '仕入れ値（税抜）': cost ?? '', 在庫: stock ?? '不明', 読めたか: stock === 0 || (cost !== null && stock !== null) ? 'はい' : 'いいえ', 取った場所: place,
+  keepPrice(o, readTable, input, {
+    日時: now(at), 商品の番号: input.A ?? '', 取った場所: place,
     商品名: input.B ?? '', 売値の案: '', 残る金額: '', 判定: '', 理由: '表を読めず、計算できていない',
-  }, `${input.A || cell(input.B)} 仕入れ値 ${cost ?? '不明'}・在庫 ${stock ?? '不明'}`, 0);
+  }, input.A || cell(input.B), 0);
 }
 // 「注文」の式と同じ計算。式の無い行と、記録を重ねて値が変わった行だけを直す
 function settle(orders, readTable) {
@@ -378,8 +356,7 @@ const rulesOf = () => tameru.rules(join(dirname(fileURLToPath(import.meta.url)),
 // 溜めるときに照らす物。見本なら null
 function logContext(plain) {
   if (isSample(plain)) return null;
-  const shop = infoRow(plain('店の情報'), 'N01')[2];
-  if (blank(shop)) throw new Stop('店の番号 N01 が空か重複しています', '店の情報を確かめる', ASK);
+  const shop = shopId(plain('店の情報'));
   const goods = plain('商品').slice(2), k05 = unique(judge(plain('基準')).filter((r) => r.id === 'K05' && (!r.scope || r.scope === '全体')));
   return {
     shop, raw: plain('注文'), limits: { K05: k05.number }, settle: (rows) => settle(rows, plain),
@@ -391,7 +368,13 @@ function catchUp(o, plain) {
   const t = store(o, plain), waiting = tameru.held(t);
   if (!waiting.length) return;
   const ctx = logContext(plain), all = rulesOf();
-  for (const r of waiting) tameru.release(t, all, r, ctx);
+  if (!ctx) return; // 見本を開いただけで、本物の控えを消さない
+  // 別の店の話だと分かっている控えは、この店の表に入れずに残す
+  for (const r of waiting) if ([undefined, '', ctx.shop].includes(r.said.店の番号)) tameru.release(t, all, r, ctx);
+}
+// 使う表が決まる前に控えた話を、決まったその場で送る
+function sendHeld() {
+  aside(() => { const plain = plainReader({}); catchUp({}, plain); tameru.unsent(store({}, plain)); });
 }
 function logCommand(o) {
   const all = rulesOf();
@@ -399,20 +382,20 @@ function logCommand(o) {
     for (const r of all) console.log(`${r.what}\t行き先: ${r.to}\t要る値: ${r.need.join('・') || 'なし'}\t溜めないとき: ${r.skip || 'なし'}`);
     return;
   }
-  const plain = plainReader(o), t = store(o, plain);
+  const plain = plainReader(o), t = store(o, plain, true);
   if (o.rest) { catchUp(o, plain); tameru.rest(t); return; }
   if (!o.in) throw new Stop('溜める事がありません', 'log --in ファイル名 または --in - を付ける。言葉の一覧は log --list', USAGE);
   let said;
-  try { said = JSON.parse(readFileSync(o.in === '-' ? 0 : o.in, 'utf8')); } catch { throw new Stop('記録する事を読めません', '--in で1件のJSONファイルか - を指定する。言葉の一覧は log --list', USAGE); }
+  try { said = readJson(o.in); } catch { throw new Stop('記録する事を読めません', '--in で1件のJSONファイルか - を指定する。言葉の一覧は log --list', USAGE); }
   logAll(o, all, plain, said);
 }
 function logAll(o, all, plain, said) {
-  const t = store(o, plain);
+  const t = store(o, plain, true);
   // 1件がだめでも、ほかは溜める
   const list = [], failed = [];
   const each = (q, work) => {
     try { return work(); } catch (e) {
-      if (!(e instanceof Stop) && !e.next) throw e;
+      if (!e.next) throw e;
       failed.push({ text: `${[q?.きっかけ ?? '記録', q?.注文番号 ?? q?.商品の番号].filter(Boolean).map((v) => hide(String(v))).join(' ')}: ${e.message}`, next: e.next, code: e.code ?? ASK });
       return null;
     }
@@ -439,7 +422,9 @@ function tableReader(o) {
       if (!orders) { catchUp(o, plain); orders = settle(tameru.overlay(store(o, plain), plain(name)), plain); }
       return orders;
     }
-    return Object.hasOwn(tameru.HEADS, name) ? tameru.withBox(store(o, plain), name, () => plain(name, again)) : plain(name, again);
+    if (!Object.hasOwn(tameru.HEADS, name)) return plain(name, again);
+    catchUp(o, plain);
+    return tameru.withBox(store(o, plain), name, () => plain(name, again));
   };
   return Object.assign(read, { plain });
 }
@@ -468,10 +453,17 @@ const productNumbers = {
   G: yen, H: yen, I: (v) => toNumber(v, '件'), K: yen, L: yen, M: yen, N: rate, O: yen, R: yen,
   U: (v) => toNumber(v, '個'), V: yen, AC: (v) => toNumber(v, '%'), AG: (v) => toNumber(v, '件'), AH: yen, AL: yen,
 };
-const columns = headers.map((_, i) => (i >= 26 ? 'A' : '') + String.fromCharCode(65 + i % 26));
+const columns = headers.map((_, i) => letter(i + 1));
 const productOf = (row) => Object.fromEntries(columns.map((key, i) => [key, row[i] ?? '']));
 const unique = (rows) => rows.length === 1 ? rows[0] : [];
 const infoRow = (info, id) => unique(info.slice(2).filter((r) => r[0] === id));
+function shopId(info) {
+  const shop = infoRow(info, 'N01')[2];
+  if (blank(shop)) throw new Stop('店の番号 N01 が空か重複しています', '店の情報を確かめる', ASK);
+  return shop;
+}
+// 空か、表の計算がエラー（#N/A など）になっている列
+const unread = (p, cols) => cols.filter((c) => blank(p[c]) || /^#/.test(p[c])).map((c) => `${headers[columns.indexOf(c)]}が空か読めない`);
 function settings(readTable, goods) {
   const info = readTable('店の情報');
   const ids = new Set(), duplicates = new Set();
@@ -600,9 +592,7 @@ function evaluate(ctx, p, { price = yen(p.K), editing = false, asked = [], selli
     if (rule.use === '試算だけ') trial.push(`基準の ${rule.id}: ${rule.why}`);
     if (rule.use === '聞く') ask.push(`基準の ${rule.id}: ${rule.why}`);
   }
-  for (const col of ['A', 'B', 'D', 'E', 'F', 'J', 'Q', 'AA']) {
-    if (blank(p[col]) || /^#/.test(p[col])) ask.push(headers[columns.indexOf(col)] + 'が空か読めない');
-  }
+  ask.push(...unread(p, ['A', 'B', 'D', 'E', 'F', 'J', 'Q', 'AA']));
   if (/仮|未定/.test(p.Q)) trial.push('仮か未定の基準で計算した');
   if (ctx.duplicates.has(p.A)) ask.push('商品の番号が重複');
   if (blank(ctx.shop) || p.AA !== ctx.shop) ask.push('店の番号がN01と違うか未設定');
@@ -707,7 +697,7 @@ function formulas(i) {
 
 function inputProduct(path) {
   let input;
-  try { input = JSON.parse(readFileSync(path === '-' ? 0 : path, 'utf8')); }
+  try { input = readJson(path); }
   catch { throw new Stop('候補を読めません', '--in で1件のJSONファイルか - を指定する', USAGE); }
   if (!input || Array.isArray(input) || typeof input !== 'object') throw new Stop('候補は1件ずつです', '商品名などを1組の { } で囲む', USAGE);
   const p = {};
@@ -946,9 +936,7 @@ function show(name, rows, last, source, base, ctx) {
       if (!ctx) console.log('判定: 聞く（今の設定が必要。--from で表をそろえる）');
       else {
         const v = evaluate(ctx, productOf(r));
-        console.log(verdict(v) + ' | ' + amounts(v.m));
-        if (v.note) console.log(v.note);
-        if (v.m.left !== v.fresh.left) console.log('今の設定での計算　' + amounts(v.fresh));
+        showMoney(v, verdict(v) + ' | ');
       }
     }
     console.log(flat ? r.map(cell).join('\t') : r.map((c, i) => (blank(c) ? '' : `${head[i] || `${i + 1}列目`}: ${cell(c)}`)).filter(Boolean).join(' | '));
@@ -1033,7 +1021,7 @@ function buildRequest(o) {
 const toRow = (q, id, shop) => [id, now(), shop, q.item, q.act, q.value, q.reason, q.by, q.approval ? '要る' : '要らない', q.approval ? '承認待ち' : '待ち', '', ''];
 const nextId = (ids, prefix = 'J') => {
   const last = ids.reduce((max, v) => {
-    const n = String(v).startsWith(prefix) && String(v).match(/^[IJ](\d+)(?:-[a-z0-9]{3})?$/);
+    const n = String(v).startsWith(prefix) && String(v).match(/^[A-Z](\d+)(?:-[a-z0-9]{3})?$/);
     return n ? Math.max(max, Number(n[1])) : max;
   }, 0);
   if (!Number.isSafeInteger(last + 1)) throw new Stop('次の番号が大きすぎます', '末尾の番号を確かめる', ASK);
@@ -1041,7 +1029,6 @@ const nextId = (ids, prefix = 'J') => {
   return `${prefix}${String(last + 1).padStart(3, '0')}${mark ? `-${mark}` : ''}`;
 };
 // 合い言葉。見せた後に内容か書き先が変わると、合わなくなって書けない
-const codeOf = (q, shop, id, settingsId, workId, product, pause) => createHash('sha256').update(JSON.stringify([q, shop, id, settingsId, workId, product, pause])).digest('hex').slice(0, 8);
 function preview(row) {
   BOOKS.work.sheets.頼みごと.forEach((h, i) => { if (!blank(row[i])) console.log(`  ${h}: ${row[i]}`); });
 }
@@ -1050,12 +1037,14 @@ const sameRow = (a, b) => [J.id, J.shop, J.item, J.act, J.reason, J.by, J.approv
 const approvalNote = (r) => `承認が要る。書いた後、決める人が設定の表「承認」に次の内容を書く: ${[r[J.id], r[J.shop], r[J.item], r[J.act], r[J.value]].join(' / ')}`;
 const NOTE = '店への自動の反映は、まだ作っていない。いまは表に残るだけ。';
 
+// 表に残っている金額が、今の基準で計算した金額と違うときだけ、両方を見せる
+const showFresh = (v) => { if (v.m.left !== v.fresh.left) console.log('今の設定での計算　' + amounts(v.fresh)); };
+const showMoney = (v, lead = '') => { console.log(lead + amounts(v.m)); if (v.note) console.log(v.note); showFresh(v); };
+
 // 売れる状態にする頼みごと（登録、在庫を増やす）は、同じ関門を通す
 function sellable(q, p, ctx) {
   const errors = [], v = evaluate(ctx, p, { selling: true }), at = dateTime(p.AK);
-  console.log(amounts(v.m));
-  if (v.note) console.log(v.note);
-  if (v.m.left !== v.fresh.left) console.log('今の設定での計算　' + amounts(v.fresh));
+  showMoney(v);
   for (const term of v.terms) console.log(`この組み合わせの条件: ${term}　今も合っているかを聞く。`);
   if (v.use !== '判断に使える') errors.push(verdict(v));
   if (blank(p.Y) || /^(未定|未承認|#)/.test(p.Y)) errors.push('承認した人が不明');
@@ -1065,9 +1054,7 @@ function sellable(q, p, ctx) {
   if (at) console.log(`承認: ${cell(p.Y) || '不明'}　${p.AK}　仕入れ先や仕入れ値がその後に変わっていれば、承認をもらい直す。`);
   if (q.act === '非公開で登録') {
     if (p.W !== '承認済み') errors.push('状態が承認済みではない');
-    for (const col of ['AI', 'AJ']) {
-      if (blank(p[col]) || /^#/.test(p[col])) errors.push(headers[columns.indexOf(col)] + 'が空か読めない');
-    }
+    errors.push(...unread(p, ['AI', 'AJ']));
     if (!blank(p.AM)) errors.push(`店の商品番号（${cell(p.AM)}）がもうある。二重に登録しない`);
     return errors;
   }
@@ -1153,7 +1140,7 @@ function checkAction(q, p, readTable, goods, asks, pause) {
     const current = yen(p.K);
     console.log(`今の値 ${amount(current)} → 新しい値 ${amount(q.value)}　${amounts(v.m)}`);
     if (!(current > 0)) errors.push('今の売値が読めない');
-    if (v.m.left !== v.fresh.left) console.log('今の設定での計算　' + amounts(v.fresh));
+    showFresh(v);
     if (v.m.left === null || v.fresh.left === null) errors.push('残る金額が計算できない');
     else if (v.m.left < 0 || v.fresh.left < 0) errors.push('残る金額が0円未満');
     if (Math.abs(q.value - current) * 100 > current * v.k.K15) v.reasons.push(`今の値からK15（${v.k.K15}%）を超える変更`);
@@ -1170,8 +1157,7 @@ function request(o) {
   const readTable = tableReader(o);
   if (q.act !== '在庫を0にする') versionNote(readTable('必要な版'), true);
   const info = readTable('店の情報'), goods = readTable('商品');
-  const own = infoRow(info, 'N01'), shop = own[2];
-  if (blank(shop)) throw new Stop('店の番号 N01 が空か重複しています', '店の情報を確かめる', ASK);
+  const own = infoRow(info, 'N01'), shop = shopId(info);
   const matches = goods.slice(2).filter((r) => r[0] === q.item);
   if (!matches.length) throw new Stop(`作業の表「商品」に、番号 ${q.item} がありません`, '頼んだ人に番号を聞く', ASK);
   if (matches.length > 1) throw new Stop('商品の番号が重複しています', 'どちらかの番号を直す', ASK);
@@ -1197,11 +1183,11 @@ function request(o) {
     return;
   }
   const c = needConfig();
-  const code = codeOf(q, shop, id, c.settings, c.work, p, pause);
+  const code = codeOf([q, shop, id, c.settings, c.work, p, pause]);
   if (o.confirm === undefined) {
     console.log('下書き（まだ書いていません）。書く先: 作業の表「頼みごと」');
     preview(row);
-    console.log(`\n${NOTE}\nこの内容を本人に見せ、よいと返事をもらってから、同じコマンドの最後に次を付けて1回だけ動かす: --confirm ${code}`);
+    console.log(`\n${NOTE}\n${askFirst(code)}`);
     return;
   }
   if (o.confirm !== code) throw new Stop('見せた下書きと、書く内容が違います。まだ書いていません', '--confirm を外して下書きを作り直し、もう一度見せる。その間に、ほかの人が行を足したときもこうなる', ASK);
@@ -1219,7 +1205,7 @@ function request(o) {
 }
 
 // ---- 入口 ----
-const noSheets = () => new Stop('使う表がまだ決まっていません', '管理者からもらった招待の合い言葉があるかを聞き、あれば join。無ければ references/setup.md の「4. 使う表を決める」', NOT_CONNECTED);
+const noSheets = () => new Stop('使う表がまだ決まっていません', '管理者からもらった招待の合い言葉があるかを聞き、あれば join。ほかの人が作った表があれば connect。どちらも無ければ make --shop <店の名前> で作る', NOT_CONNECTED);
 function needConfig() {
   const c = loadConfig();
   if (!c) throw noSheets();
@@ -1228,8 +1214,8 @@ function needConfig() {
 }
 function options(args) {
   const o = {}, rest = [];
-  const flags = ['paste', 'stdin', 'list', 'rest', 'all'], names = ['do', 'item', 'by', 'value', 'reason', 'confirm', 'last-id', 'shop', 'last', 'from', 'in',
-    'site', 'to', 'map', 'seen', 'way', 'link', 'name', 'genre', 'file', 'min-left', 'min-cost', 'max-cost'];
+  const flags = ['paste', 'stdin', 'list', 'rest', 'all', 'sample'], names = ['do', 'item', 'by', 'value', 'reason', 'confirm', 'last-id', 'shop', 'last', 'from', 'in',
+    'site', 'to', 'map', 'seen', 'way', 'link', 'name', 'genre', 'file', 'min-left', 'min-cost', 'max-cost', 'values', 'template', 'out', 'have', 'table'];
   for (let i = 0; i < args.length; i += 1) {
     const k = args[i].startsWith('--') ? args[i].slice(2) : null;
     if (k === null) rest.push(args[i]);
@@ -1239,7 +1225,7 @@ function options(args) {
   }
   return { o, rest };
 }
-const startHere = '招待の合い言葉をもらっていれば join に渡す。無ければ、references/setup.md の「つなぎ方を選ぶ」。表が無くても見本で試せる';
+const startHere = '招待の合い言葉をもらっていれば join に渡す。無ければ、references/setup.md の「つなぎ方を選ぶ」。表がまだ無ければ make で作れる。つながずに見本で試すこともできる';
 function status(o) {
   if (o.from) return statusSheets(o);
   const c = loadConfig();
@@ -1273,10 +1259,9 @@ function statusSheets(o) {
   console.log(versionNote(readTable('必要な版')));
 }
 // 入っている版と、管理者が表で決めた版を比べる
-const KIT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 function versionNote(rows, requesting = false) {
   let mine;
-  try { mine = JSON.parse(readFileSync(join(KIT, 'plugin.json'), 'utf8')).version; } catch { /* 下で「不明」と伝える */ }
+  try { mine = readJson(join(KIT, 'plugin.json')).version; } catch { /* 下で「不明」と伝える */ }
   const wants = rows.slice(2).filter((r) => r[0] === 'buppan-kit' && !blank(r[1]));
   const parts = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? '') ? v.split('.').map(Number) : null);
   const have = parts(mine), need = wants.length === 1 ? parts(wants[0][1]) : null;
@@ -1291,7 +1276,12 @@ function versionNote(rows, requesting = false) {
 // 普段の話でもスキルが開くよう、作業フォルダに案内を置く。AGENTS.md は Codex と Grok、CLAUDE.md は Claude Code が会話の初めに読む
 const MARK = '<!-- 物販キット -->';
 const GUIDE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../assets/folder-guide.md'), 'utf8');
-const guideFiles = () => ['AGENTS.md', 'CLAUDE.md'].filter((f) => !existsSync(f) || !readFileSync(f, 'utf8').includes(MARK));
+const lacks = (f) => !existsSync(f) || !readFileSync(f, 'utf8').includes(MARK);
+const guideFiles = () => ['AGENTS.md', 'CLAUDE.md'].filter(lacks);
+function addText(f, text) {
+  const had = existsSync(f) ? readFileSync(f, 'utf8') : '';
+  appendFileSync(f, had ? `${had.endsWith('\n') ? '' : '\n'}\n${text}` : text);
+}
 // ホームに置くと物販でない仕事でも読まれ、このキットを作る場所に置くと配る物に混ざる
 const canGuide = () => realpathSync(process.cwd()) !== realpathSync(homedir()) && !existsSync('plugins/buppan-kit');
 function folder() {
@@ -1300,10 +1290,7 @@ function folder() {
     const put = [];
     // 片方がもう片方への近道なら、先に足した分が見えるので、1つずつ確かめてから足す
     for (const f of ['AGENTS.md', 'CLAUDE.md']) {
-      if (!guideFiles().includes(f)) continue;
-      const had = existsSync(f) ? readFileSync(f, 'utf8') : '';
-      appendFileSync(f, had ? `${had.endsWith('\n') ? '' : '\n'}\n${GUIDE}` : GUIDE);
-      put.push(f);
+      if (lacks(f)) { addText(f, GUIDE); put.push(f); }
     }
     console.log(put.length ? `このフォルダの ${put.join(' と ')} に案内を足した。次の会話から、このフォルダで話した仕事の出来事や気づきは、頼まなくても溜まる。やめるときは「物販キット」の目印の間を消す` : '案内はもうある');
   } catch (e) { console.log(`案内を置けなかった（${e.code ?? e.message}）。表はこのまま使える。後で folder を動かす`); }
@@ -1317,6 +1304,7 @@ function connect(urls) {
   saveConfig({ settings, work });
   console.log(`この2つの表を使います。覚えた場所: このパソコンの ${configFile()}`);
   folder();
+  sendHeld();
 }
 const EVERY = `${MARK}
 物販（商品、仕入れ先、注文、売れ行き、お客）の話が出たときだけ、相談、ぼやき、感想だけでも、答える前にスキル \`run-buppan-mujaiko\` を開き、その「溜める」のとおりに残してから答える。ほかの仕事では、この案内を使わない。
@@ -1324,19 +1312,13 @@ const EVERY = `${MARK}
 `;
 function folderAll(o) {
   const at = [[process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'CLAUDE.md'], [process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'AGENTS.md'], [join(homedir(), '.grok'), 'AGENTS.md']]
-    .filter(([dir]) => existsSync(dir)).map((p) => join(...p)).filter((f) => !existsSync(f) || !readFileSync(f, 'utf8').includes(MARK));
+    .filter(([dir]) => existsSync(dir)).map((p) => join(...p)).filter(lacks);
   if (!at.length) { console.log('案内はもうあるか、入っているAIツールが見つからない'); return; }
   if (o.confirm !== 'はい') throw new Stop(`次のファイルに案内を足すと、どのフォルダで話しても物販の出来事が溜まる。物販でない会話の初めにも、この案内が読まれる\n${at.join('\n')}\n足す文:\n${EVERY}`, 'これを本人に見せ、よければ --confirm はい を付けてもう一度動かす', ASK);
-  for (const f of at) {
-    const had = existsSync(f) ? readFileSync(f, 'utf8') : '';
-    appendFileSync(f, had ? `${had.endsWith('\n') ? '' : '\n'}\n${EVERY}` : EVERY);
-  }
+  for (const f of at) addText(f, EVERY);
   console.log(`案内を足した:\n${at.join('\n')}\n次の会話から効く。やめるときは「物販キット」の目印の間を消す`);
 }
-function saveConfig(c) {
-  mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-  writeFileSync(configFile(), `${JSON.stringify({ ...c, savedAt: now() }, null, 2)}\n`, { mode: 0o600 });
-}
+const saveConfig = (c) => saveJson(configFile(), { ...c, savedAt: now() });
 function joinTeam(rest, o) {
   if (rest.length !== 1) throw new Stop('招待の合い言葉がありません', '管理者からもらった、buppan1- で始まる1行を渡す', USAGE);
   tsunagu.join_(rest[0], o, existsSync(configFile()) ? loadConfig() : null, saveConfig, checkText);
@@ -1349,11 +1331,19 @@ function loginGoogle() {
   if (!g) { status({}); return; } // 先にすることを案内して止まる
   if (tsunagu.login(loadConfig(), g.file, nextStep)) status({});
 }
+// 表を作る側に渡す道具。Google とのやりとりと、書く文の検査を1か所にそろえる
+const tools = {
+  root: KIT, dir: configDir, gws, parse, getRows, sheetId, loadConfig, saveConfig, folder, sendHeld, checkText, noAddress, noBuyer, nextId, same, now, secret: SECRET,
+  loggedIn: () => tsunagu.loggedIn(gws), guides: () => (canGuide() ? guideFiles() : []), isBook: (name) => Boolean(bookOf(name)), version: () => readJson(join(KIT, 'plugin.json')).version,
+};
 function read(rest, o) {
-  const name = rest[0];
+  const name = rest[0], last = o.last === undefined ? 50 : toNumber(o.last), counted = Number.isInteger(last) && last > 0;
+  if (o.table !== undefined) {
+    if (rest.length !== 1 || o.from || o.stdin || !counted) throw new Stop('--table は、read <シート名> --table <表の名前> の形で使う', 'help で使い方を見る', USAGE);
+    tsukuru.readOther(name, o, last, tools); return;
+  }
   if (rest.length !== 1 || !bookOf(name)) throw new Stop(`読めるシートではありません: ${rest.join(' ') || '（指定なし）'}`, `読めるのは ${Object.values(BOOKS).flatMap((b) => Object.keys(b.sheets)).join('、')}`, USAGE);
-  const last = o.last === undefined ? 50 : toNumber(o.last);
-  if (!(Number.isInteger(last) && last > 0)) throw new Stop('--last は1以上の整数にする', 'help で使い方を見る', USAGE);
+  if (!counted) throw new Stop('--last は1以上の整数にする', 'help で使い方を見る', USAGE);
   const readTable = tableReader(o);
   const rows = o.stdin ? tableText(readFileSync(0, 'utf8')) : readTable(name);
   if (o.stdin) checkHeader(name, rows);
@@ -1383,6 +1373,8 @@ export function main(argv) {
     else if (command === 'login' && !rest.length) loginGoogle();
     else if (command === 'me' && !rest.length) tsunagu.meCommand(o, checkText);
     else if (command === 'folder' && !rest.length) { if (o.all) folderAll(o); else folder(); }
+    else if (command === 'make') tsukuru.make(rest, o, tools);
+    else if (command === 'add' && rest.length === 1) tsukuru.add(rest[0], o, tools);
     else if (command === 'read') read(rest, o);
     else if (command === 'take' && !rest.length) takeCommand(o);
     else if (command === 'orders' && !rest.length) ordersCommand(o);
@@ -1394,7 +1386,7 @@ export function main(argv) {
   } catch (err) {
     // AIツールの制限で、ホームのフォルダを読み書きできないことがある
     const e = ['EPERM', 'EACCES', 'EROFS'].includes(err.code)
-      ? new Stop(`このツールの制限で、フォルダを開けません（${err.path ?? err.code}）`, 'コマンドの許可を求めて、もう一度動かす。許可できなければ references/setup.md の「貼り付けで進める」', NOT_CONNECTED) : err.stop ? new Stop(err.message, err.next, err.code) : err;
+      ? new Stop(`このツールの制限で、フォルダを開けません（${err.path ?? err.code}）`, 'コマンドの許可を求めて、もう一度動かす。許可できなければ references/setup.md の「貼り付けで進める」', NOT_CONNECTED) : err;
     if (!(e instanceof Stop)) throw e;
     console.log(`止まりました: ${e.message}\n次にすること: ${e.next}`);
     return e.code;
