@@ -1,14 +1,12 @@
 // チームで使うときのつなぎ方。Google の代わりに、接続の登録とログインだけをまねる代役の gwscli を使う
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { authStep, myReasons, readInvite } from '../plugins/buppan-kit/skills/run-buppan-sheet/scripts/tsunagu.mjs';
-import { root } from '../scripts/harness.mjs';
+import { start } from './daiyaku.mjs';
 
-const SCRIPT = join(root, 'plugins/buppan-kit/skills/run-buppan-sheet/scripts/sheet.mjs');
 const A = 'A'.repeat(44), B = 'B'.repeat(44), LINK = 'https://drive.google.com/drive/folders/mihon';
 const url = (id) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
 const FAKE = `
@@ -36,13 +34,10 @@ function setup(t, state = {}) {
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const file = join(dir, 'state.json'), fake = join(dir, 'gwscli.mjs');
   writeFileSync(file, JSON.stringify(state)); writeFileSync(fake, FAKE);
-  const run = (args, env = {}) => new Promise((done) => {
-    const p = spawn(process.execPath, [SCRIPT, ...args], { cwd: work, env: { ...process.env, HOME: home, USERPROFILE: home, BUPPAN_HOME: keep, BUPPAN_GWSCLI: fake, FAKE_STATE: file, BUPPAN_NO_OPEN: '1', BUPPAN_WAIT: '60', ...env } });
-    let out = '';
-    for (const o of [p.stdout, p.stderr]) o.setEncoding('utf8').on('data', (d) => { out += d; });
-    p.stdin.end();
-    p.on('close', (code) => done({ code, out }));
-  });
+  const run = async (args, env = {}) => {
+    const r = await start(args, { cwd: work, env: { HOME: home, USERPROFILE: home, BUPPAN_HOME: keep, BUPPAN_GWSCLI: fake, FAKE_STATE: file, BUPPAN_NO_OPEN: '1', BUPPAN_WAIT: '60', ...env } });
+    return { code: r.status, out: r.text };
+  };
   const remember = (o = {}) => { mkdirSync(keep, { recursive: true }); writeFileSync(join(keep, 'sheets.json'), JSON.stringify({ settings: A, work: B, ...o })); };
   const json = (name) => JSON.parse(readFileSync(join(keep, name), 'utf8'));
   return { allow: () => writeFileSync(`${file}.allow`, ''), dir, home, work, keep, run, remember, json, calls: () => (existsSync(`${file}.calls`) ? readFileSync(`${file}.calls`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []) };

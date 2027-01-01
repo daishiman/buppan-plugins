@@ -6,9 +6,8 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ASK, NOT_CONNECTED, USAGE, fail, readJson, saveJson } from './kiso.mjs';
 
-const USAGE = 2, NOT_CONNECTED = 3, ASK = 4;
-const fail = (message, next, code = USAGE) => { throw Object.assign(new Error(message), { next, code, stop: true }); };
 const SETUP = 'references/setup.md';
 
 // つなぎ方。file は接続ファイルをチームで1つ使い回せるか
@@ -21,15 +20,11 @@ export const WAYS = {
 
 export const configDir = () => process.env.BUPPAN_HOME ?? join(homedir(), '.buppan');
 const meFile = () => join(configDir(), 'me.json');
-const save = (file, value) => {
-  mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-};
 
 // ---- 使う人ごとの調整。このパソコンだけに置き、表には書かない ----
 export function me() {
   if (!existsSync(meFile())) return {};
-  try { const m = JSON.parse(readFileSync(meFile(), 'utf8')); if (m && typeof m === 'object' && !Array.isArray(m)) return m; } catch { /* 下で伝える */ }
+  try { const m = readJson(meFile()); if (m && typeof m === 'object' && !Array.isArray(m)) return m; } catch { /* 下で伝える */ }
   return fail(`あなたの設定を読めません: ${meFile()}`, 'そのファイルを消してよいか本人に聞き、消してから me で入れ直す', ASK);
 }
 const AMOUNTS = { 'min-left': '残す金額', 'min-cost': '仕入れ値の下限', 'max-cost': '仕入れ値の上限' };
@@ -60,7 +55,7 @@ export const aboutMe = (m = me()) => {
 };
 export function meCommand(o, check) {
   const next = change(me(), o, check);
-  if (['name', 'genre', ...Object.keys(AMOUNTS)].some((k) => o[k] !== undefined)) save(meFile(), next);
+  if (['name', 'genre', ...Object.keys(AMOUNTS)].some((k) => o[k] !== undefined)) saveJson(meFile(), next);
   console.log(`${aboutMe(next)}\n金額は、みんなの「基準」より厳しくするときだけ効く。緩めたいときは、表の「基準」を変えてもらう`);
 }
 // 共有の基準を満たした候補を、本人の好みでさらに絞る。緩める方向には使わない
@@ -109,7 +104,7 @@ export function join_(text, o, had, writeConfig, check) {
   const m = change(me(), o, check);
   if (!m.名前) fail('あなたの名前が分からない', '表に残す呼び名（名字など）を本人に聞き、--name で渡す', ASK);
   // 2人が同時に番号を取っても重ならないよう、人ごとの印を付ける
-  save(meFile(), { ...m, 印: m.印 ?? newMark() });
+  saveJson(meFile(), { ...m, 印: m.印 ?? newMark() });
   writeConfig(q);
   console.log(`招待を受け取った。つなぎ方: ${q.way}\n${aboutMe(m)}`);
 }
@@ -138,7 +133,7 @@ export function client(o, c, gws) {
   const r = gws(['auth', 'setup', `--oauth_client_file=${file}`], 'Y\n');
   // 返事に接続の中身が混じるおそれがあるので、そのままは見せない
   if (r.status !== 0) fail('接続ファイルを登録できなかった', '管理者に、種類が「デスクトップ アプリ」の接続ファイルかを確かめてもらい、もう一度ダウンロードする', NOT_CONNECTED);
-  save(meFile(), { ...me(), 接続ファイル: '登録済み' });
+  saveJson(meFile(), { ...me(), 接続ファイル: '登録済み' });
   console.log(`OK 接続ファイルを登録した\nダウンロードした物はもう要らない。本人に聞いてから消す: ${file}\n次にすること: login を動かす`);
 }
 

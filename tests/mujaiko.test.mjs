@@ -14,6 +14,7 @@ const SHEET = join(SKILLS, 'run-buppan-sheet/scripts/sheet.mjs');
 const sheet = (args, input) => spawnSync(process.execPath, [SHEET, ...args], { encoding: 'utf8', input });
 const load = (name) => readFileSync(join(SAMPLE, `${name}.tsv`), 'utf8').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
 const table = (name) => { const [, head, ...rows] = load(name); return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]]))); };
+const HINAGATA = join(KIT, 'assets/hinagata');
 const docs = ['run-buppan-mujaiko', 'run-buppan-sheet', 'run-buppan-teian'].flatMap((s) => {
   const dir = join(SKILLS, s), refs = join(dir, 'references');
   return [join(dir, 'SKILL.md'), ...readdirSync(refs).filter((f) => f.endsWith('.md')).map((f) => join(refs, f))].map((file) => ({ file, dir, text: readFileSync(file, 'utf8') }));
@@ -35,7 +36,10 @@ describe('手順の文', () => {
     for (const { file, text } of docs) {
       for (const [, act] of text.matchAll(/--do ([^\s`]+)/g)) assert.ok(help.includes(act), `${file}: ${act}`);
       for (const [k] of text.matchAll(/K\d\d/g)) assert.ok(ids.includes(k), `${file}: ${k}`);
-      for (const [, name] of text.matchAll(/ read (\S+)/g)) assert.notEqual(sheet(['read', name, '--stdin'], '').status, 2, `${file}: ${name}`);
+      for (const [, name, other] of text.matchAll(/ read (\S+)(?: --table (\S+))?/g)) if (other) {
+        const t = readdirSync(HINAGATA).map((f) => JSON.parse(readFileSync(join(HINAGATA, f), 'utf8'))).find((x) => x.name === other);
+        assert.ok(t?.sheets.some((s) => s.name === name), `${file}: ${other} ${name}`);
+      } else assert.notEqual(sheet(['read', name, '--stdin'], '').status, 2, `${file}: ${name}`);
     }
   });
   test('目次に、手順の紙が全部ある', () => {
@@ -130,6 +134,12 @@ describe('消えると事故になる決まり', () => {
   });
   test('F5 承認は、まだ実行していない頼みごとに1回だけ使う', () => {
     assert.match(part('watch.md', '承認を確かめる'), /「承認待ち」か「待ち」.*「実行した日時」が空のときだけ.*2行あれば/);
+  });
+  test('最安値だけの「聞く」は境界の1か所で決め、公開と在庫を戻す所から指す', () => {
+    const edge = readFileSync(join(SKILLS, 'run-buppan-mujaiko/SKILL.md'), 'utf8').split(/^## /m).find((s) => s.startsWith('境界'));
+    assert.match(edge, /「今の最安値が売値より安い」だけで、承認した売値と今の売値が同じなら、承認した人に.*返事をもらえば進める（最安値だけの「聞く」）/);
+    assert.ok(readFileSync(SHEET, 'utf8').includes('今の最安値が売値より安い'));
+    for (const text of [part('listing.md', '公開する'), part('watch.md', '在庫を戻す')]) assert.match(text, /`SKILL.md` の境界にある最安値だけの「聞く」なら、返事をもらえば.*承認が無いか、ほかにも.*理由があれば/);
   });
   test('F6 仕入れ先から戻った分は、実際の仕入れ値から減らす', () => {
     assert.match(part('sold.md', '残った金額を記録する'), /仕入れ先からお金が戻ったら、「実際の仕入れ値（税抜）」.*減らして/);

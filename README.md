@@ -46,8 +46,8 @@ grok plugin install buppan-kit --trust
 
 > [!TIP]
 > 入れたら新しい会話を開き、「物販キットで何ができるか教えて」と聞くと、入っている版と使えるスキルが返ってきます。
-> 続けて「物販の表につなぎたい」と話しかけると、Googleスプレッドシートにつなぐ準備を1つずつ案内します。管理者から招待の文をもらった人は、その合い言葉を貼って「物販キットをこれで始めたい」と話しかけてください。
-> 表がまだ無い人は、「見本で無在庫販売を試したい」と話しかけると、作り物の値で流れを一通り試せます。
+> 続けて「物販の表を作って」と話しかけると、Googleにつなぐ準備を1つずつ案内し、自分のGoogleドライブにスプレッドシートを作ります。表がもうある人は「物販の表につなぎたい」と話しかけてください。管理者から招待の文をもらった人は、その合い言葉を貼って「物販キットをこれで始めたい」と話しかけてください。
+> つなぐ前に流れだけ見たい人は、「見本で無在庫販売を試したい」と話しかけると、作り物の値で流れを一通り試せます。
 > 使いにくい所は、「ここが使いにくい」と話しかけると、管理者に渡す文を一緒に作ります。ふつうの文章作りと受け取られたら、頭に「物販キットで」と付けてください。
 
 ---
@@ -142,19 +142,22 @@ flowchart LR
 
 ## 6. フォルダの中身
 
+どのファイルを直接直してよく、どれを `npm run sync` が作るかは、[AGENTS.md の表](AGENTS.md#手で書くファイル作られるファイル)にあります。
+
 **プラグイン**（`plugins/buppan-kit/` の中）
 
-| ファイル | 役割 | 直し方 |
-|---|---|---|
-| `skills/` | スキル本体。4つのツールが同じものを読む | 直接直す |
-| `.claude-plugin/plugin.json` | 名前・版・説明の元。Claude Code と Grok が読む | 直接直す |
-| `.codex-plugin-overrides.json` | 日本語の表示名と紹介文の元 | 直接直す |
-| `README.md` | 頼み方の例とスキルの対応 | 直接直す |
-| `assets/sample/` | 作り物の見本の表。実際の値は入れない | 直接直す |
-| `assets/chumon-mail.gs` | 店の注文メールを見て表に知らせる Google Apps Script。初めは切ってある | 直接直す |
-| `plugin-composition.yaml`、`references/package-contract.json` | 中に入れたスキルの一覧。配る前の検査が読む | スキルを増やしたら直す |
-| `plugin.json` | Codex・Antigravity などが読む定義 | `npm run sync` が作る |
-| `.codex-plugin/plugin.json` | Codex 用の定義の控え | `npm run sync` が作る |
+| ファイル | 役割 |
+|---|---|
+| `skills/` | スキル本体。4つのツールが同じものを読む |
+| `.claude-plugin/plugin.json` | 名前・版・説明の元。Claude Code と Grok が読む |
+| `.codex-plugin-overrides.json` | 日本語の表示名と紹介文の元 |
+| `README.md` | 頼み方の例とスキルの対応 |
+| `assets/hinagata/` | 表のひな形。「物販の表を作って」と頼むと、ここから表ができる。実際の値は入れない |
+| `assets/sample/` | 作り物の見本の表。実際の値は入れない |
+| `assets/chumon-mail.gs` | 店の注文メールを見て表に知らせる Google Apps Script。初めは切ってある |
+| `plugin-composition.yaml`、`references/package-contract.json` | 中に入れたスキルの一覧。配る前の検査が読む |
+| `plugin.json` | Codex・Antigravity などが読む定義 |
+| `.codex-plugin/plugin.json` | Codex 用の定義の控え |
 
 **リポジトリ全体の仕組み**
 

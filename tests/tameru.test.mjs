@@ -1,60 +1,28 @@
 // 普段の作業だけで溜まるか。Google の代わりに、ファイルを表に見立てた代役の gwscli を使う
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { root } from '../scripts/harness.mjs';
+import { FAKE, HEADS, KIT, SCRIPTS, SCRIPT, sampleBook, start } from './daiyaku.mjs';
 
-const SHEET = join(root, 'plugins/buppan-kit/skills/run-buppan-sheet'), SCRIPT = join(SHEET, 'scripts/sheet.mjs');
-const SAMPLE = join(root, 'plugins/buppan-kit/assets/sample');
-const { tableText, now } = await import(SCRIPT);
-const { HEADS, roomNote, rules } = await import(join(SHEET, 'scripts/tameru.mjs'));
+const SAMPLE = join(KIT, 'assets/sample');
+const { now, tableText } = await import(SCRIPT);
+const { roomNote, rules } = await import(join(SCRIPTS, 'tameru.mjs'));
 test('「できごと」がいっぱいになる前に知らせる', () => {
   assert.equal(roomNote(799), '');
   assert.match(roomNote(800), /800行.*別の表へ移して/);
 });
-const FAKE = `
-import { readFileSync, writeFileSync } from 'node:fs';
-const f = process.env.FAKE_BOOK, b = JSON.parse(readFileSync(f, 'utf8')), a = process.argv.slice(2);
-const opt = (k) => a[a.indexOf('--' + k) + 1];
-const fail = (text) => { console.log(JSON.stringify({ content: [{ text, type: 'text' }], isError: true })); process.exit(1); };
-if (a[0] === 'auth') { console.log('Logged in'); process.exit(0); }
-if (b.dark) fail('dial tcp: no such host');
-const id = opt('spreadsheetId'), sheet = opt('range').split('!')[0], rows = b[id][sheet];
-if (!rows) fail('Unable to parse range: ' + sheet);
-if (b.broken === sheet) fail('i/o timeout');
-if (a[1] === 'get_values') console.log(JSON.stringify({ range: sheet, values: rows }));
-if (a[1] === 'append_values') {
-  b.calls = [...(b.calls ?? []), id + '/' + sheet];
-  if (b.offline) { writeFileSync(f, JSON.stringify(b)); fail('dial tcp: no such host'); }
-  rows.push(...JSON.parse(opt('values'))); writeFileSync(f, JSON.stringify(b));
-  if (b.cut) fail('i/o timeout');
-  console.log(JSON.stringify({ content: { status: 'ok' } }));
-}`;
-const SETTINGS = ['店の情報', '基準', '出品先', '見るサイト', '組み合わせ', '承認', '文章の型', '認めた気づき', '必要な版'];
-const real = (text) => text.replace(/作り物の見本/g, '説明').replace(/SHOP-99/g, 'SHOP-01');
 function setup(t, change = () => {}, { sample = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tameru-')), home = join(dir, 'home'), cwd = join(dir, 'cwd');
   t.after(() => { chmodSync(home, 0o700); chmodSync(cwd, 0o700); rmSync(dir, { recursive: true, force: true }); });
   mkdirSync(home); mkdirSync(cwd);
-  const b = { A: {}, B: {} };
-  for (const f of readdirSync(SAMPLE)) {
-    const name = f.normalize('NFC').replace('.tsv', ''), text = readFileSync(join(SAMPLE, f), 'utf8');
-    b[SETTINGS.includes(name) ? 'A' : 'B'][name] = tableText(sample ? text : real(text));
-  }
-  for (const [name, head] of Object.entries(HEADS)) b.B[name] = [['説明'], [...head]]; // 記録は空から始める
-  b.B.注文 = b.B.注文.slice(0, 2);
+  const b = sampleBook({ sample });
   change(b);
   const file = join(dir, 'book.json'), save = (x) => writeFileSync(file, JSON.stringify(x)); save(b);
   writeFileSync(join(dir, 'gwscli.mjs'), FAKE);
   writeFileSync(join(home, 'sheets.json'), JSON.stringify({ settings: 'A', work: 'B' }));
-  const run = (args, q) => new Promise((done) => {
-    const p = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: { ...process.env, BUPPAN_HOME: home, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
-    let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { text += d; });
-    p.stdin.end(q ? JSON.stringify(q) : ''); p.on('close', (status) => done({ status, text }));
-  });
+  const run = (args, q) => start(args, { input: q && JSON.stringify(q), cwd, env: { BUPPAN_HOME: home, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
   const book = () => JSON.parse(readFileSync(file, 'utf8')), who = (q) => ({ 言った人: '担当A', ...q });
   return { dir, home, cwd, run, book, save, calc: (q) => run(['calc', '--in', '-'], q),
     log: (q) => run(['log', '--in', '-'], Array.isArray(q) ? q.map(who) : who(q)),
@@ -72,7 +40,7 @@ const paid = { きっかけ: '入金した', 注文番号: 'S9', '店の手数�
 
 describe('溜める仕組み', { concurrency: 4 }, () => {
 test('基準の表は、道具が書ける欄だけを使う', () => {
-  const all = rules(join(SHEET, 'references/tameru.md'));
+  const all = rules(join(SCRIPTS, '../references/tameru.md'));
   assert.equal(all.length, 21); assert.equal(all[0].what, '値を見た');
   const extra = { 価格の記録: ['調べた日時', '仕入れ先のURL'], 提案: ['場面', '内容', '出どころ', '種類', '理由'], できごと: ['仮の番号'] };
   for (const r of all) {
@@ -245,6 +213,30 @@ test('表を読めない間の話も控え、読めたら言われた順に溜�
   await s.log(sold); assert.equal(s.box(), 3); assert.notEqual((await s.run(['read', '注文'])).status, 0);
   s.save({ ...s.book(), dark: false }); const st = await s.run(['status']); assert.equal(st.status, 0, st.text); assert.match(st.text, /S9 買えたか/);
   assert.equal(s.n('できごと'), 2); assert.equal(s.box(), 0); assert.match(s.book().B.提案.at(-1).join('|'), /【控え】.*仕入れた.*S7/);
+});
+test('使う表が決まる前の話も控え、見本では消さず、つながったら本物の表に入る', async (t) => {
+  const s = setup(t), link = readFileSync(join(s.home, 'sheets.json'), 'utf8'), from = join(s.dir, 'hand'); rmSync(join(s.home, 'sheets.json')); mkdirSync(from);
+  const a = await s.log(sold); assert.equal(a.status, 0, a.text); assert.match(a.text, /控えた[\s\S]*使う表がまだ決まっていません[\s\S]*次にすること: [\s\S]*make --shop/); assert.equal(s.box(), 1);
+  const r = await s.run(['read', '注文', '--from', SAMPLE]); assert.equal(r.status, 0, r.text); assert.doesNotMatch(r.text, /S9/); assert.equal(s.box(), 1);
+  const b = s.book(); for (const x of [b.A, b.B]) for (const [k, v] of Object.entries(x)) writeFileSync(join(from, `${k}.tsv`), v.map((l) => l.join('\t')).join('\n'));
+  const p = setup(t); rmSync(join(p.home, 'sheets.json')); await p.log(sold); assert.match((await p.run(['log', '--rest', '--from', from])).text, /「できごと」の次の行[\s\S]*S9/); // 貼り付けで進めることに決めた人
+  writeFileSync(join(s.home, 'sheets.json'), link); const st = await s.run(['status']); assert.equal(st.status, 0, st.text);
+  assert.equal(s.n('できごと'), 1); assert.equal(s.box(), 0);
+});
+test('控えは、つないだその場と、溜める表を読むだけのときにも送られる', async (t) => {
+  const s = setup(t), file = join(s.home, 'sheets.json'), link = readFileSync(file, 'utf8'); rmSync(file); await s.log(sold); writeFileSync(file, link);
+  const r = await s.run(['read', 'できごと']); assert.equal(r.status, 0, r.text); assert.match(r.text, /S9/); assert.equal(s.n('できごと'), 1); assert.equal(s.box(), 0);
+  const p = setup(t); rmSync(join(p.home, 'sheets.json')); await p.log(sold);
+  const [S, W] = ['S', 'W'].map((x) => x.repeat(40)); const b = p.book(); p.save({ ...b, [S]: b.A, [W]: b.B });
+  const c = await p.run(['connect', S, W]); assert.equal(c.status, 0, c.text); assert.equal(p.book()[W].できごと.length, 3); assert.equal(p.box(), 0);
+});
+test('表が決まる前の控えは、別の店に入らず、同じフォルダで動かしても二重に出ない', async (t) => {
+  const s = setup(t), b = s.book(), other = { きっかけ: '気づき', 言った人: '担当A', 場面: '検品', 内容: '納品書を抜く', 出どころ: '人が言った', 店の番号: 'SHOP-02' }; rmSync(join(s.home, 'sheets.json'));
+  for (const x of [b.A, b.B]) for (const [k, v] of Object.entries(x)) writeFileSync(join(s.cwd, `${k}.tsv`), v.map((l) => l.join('\t')).join('\n'));
+  assert.notEqual((await s.calc(seen())).status, 0); assert.equal(s.box(), 0); // 値の記録は行き先の店が決まらないので控えない
+  await s.log([other, sold]); assert.equal(s.box(), 2);
+  const r = await s.run(['log', '--rest', '--from', s.cwd]); assert.equal(r.text.split('\n').filter((l) => /^R\d/.test(l)).length, 1, r.text); assert.doesNotMatch(r.text, /納品書/); assert.equal(s.box(), 1);
+  writeFileSync(join(s.home, 'sheets.json'), JSON.stringify({ settings: 'A', work: 'B', way: '貼り付け' })); assert.equal((await s.log(sold)).status, 3); assert.equal(s.box(), 1); // 貼り付けの人には --from を案内する
 });
 test('注文番号が無くても「売れた」は溜まり、分かったら1つの注文につながる', async (t) => {
   const s = setup(t), { 注文番号: _, ...bare } = sold, a = await s.log(bare); assert.equal(a.status, 0, a.text);

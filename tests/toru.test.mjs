@@ -1,40 +1,22 @@
 // まとまったファイル（CSV）からの取り込み。表は見本、店の注文の照合は代役の gwscli を使う
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { root } from '../scripts/harness.mjs';
+import { FAKE, SCRIPTS, sampleBook, start } from './daiyaku.mjs';
 
-const SCRIPTS = join(root, 'plugins/buppan-kit/skills/run-buppan-sheet/scripts'), SAMPLE = join(root, 'plugins/buppan-kit/assets/sample');
 const { csv, decode } = await import(join(SCRIPTS, 'toru.mjs'));
-const { HEADS } = await import(join(SCRIPTS, 'tameru.mjs'));
-const { tableText } = await import(join(SCRIPTS, 'sheet.mjs'));
-const FAKE = `
-import { readFileSync, writeFileSync } from 'node:fs';
-const f = process.env.FAKE_BOOK, b = JSON.parse(readFileSync(f, 'utf8')), a = process.argv.slice(2), opt = (k) => a[a.indexOf('--' + k) + 1];
-if (a[0] === 'auth') { console.log('Logged in'); process.exit(0); }
-const rows = b[opt('range').split('!')[0]];
-if (a[1] === 'get_values') console.log(JSON.stringify({ range: 'x', values: rows }));
-if (a[1] === 'append_values') { rows.push(...JSON.parse(opt('values'))); writeFileSync(f, JSON.stringify(b)); console.log(JSON.stringify({ content: { status: 'ok' } })); }`;
 function setup(t, change = () => {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'toru-')), home = join(dir, 'home'), file = join(dir, 'book.json'), b = {};
+  const dir = mkdtempSync(join(tmpdir(), 'toru-')), home = join(dir, 'home'), file = join(dir, 'book.json'), b = sampleBook();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(home);
-  for (const f of readdirSync(SAMPLE)) b[f.normalize('NFC').replace('.tsv', '')] = tableText(readFileSync(join(SAMPLE, f), 'utf8').replace(/作り物の見本/g, '説明').replace(/SHOP-99/g, 'SHOP-01'));
-  for (const [name, head] of Object.entries(HEADS)) b[name] = [['説明'], [...head]];
-  b.注文 = b.注文.slice(0, 2);
   change(b);
   writeFileSync(file, JSON.stringify(b)); writeFileSync(join(dir, 'gwscli.mjs'), FAKE);
   writeFileSync(join(home, 'sheets.json'), JSON.stringify({ settings: 'A', work: 'B' }));
-  const run = (args, input) => new Promise((done) => {
-    const p = spawn(process.execPath, [join(SCRIPTS, 'sheet.mjs'), ...args], { cwd: dir, env: { ...process.env, BUPPAN_HOME: home, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
-    let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { text += d; });
-    p.stdin.end(input ?? ''); p.on('close', (status) => done({ status, text }));
-  });
+  const run = (args, input) => start(args, { input, cwd: dir, env: { BUPPAN_HOME: home, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
   const put = (name, body) => { writeFileSync(join(dir, name), body); return join(dir, name); };
-  return { dir, run, put, events: () => JSON.parse(readFileSync(file, 'utf8')).できごと.slice(2),
+  return { dir, run, put, events: () => JSON.parse(readFileSync(file, 'utf8')).B.できごと.slice(2),
     take: (body, ...more) => run(['take', '--in', put('a.csv', body), '--site', '仕入れ先B', ...more]),
     orders: (body, ...more) => run(['orders', '--in', put('o.csv', body), ...more]),
     log: (q) => run(['log', '--in', '-'], JSON.stringify({ 言った人: '担当A', ...q })) };
@@ -85,7 +67,7 @@ test('仕入れ先と本人の設定と、もうある商品を見る', async (t
   await s.run(['me', '--name', '担当A', '--genre', '文具']);
   const r = await go('--site', '仕入れ先B', '--seen', '2026-12-31 09:00');
   assert.match(r.text, /候補 1件[\s\S]*あなたの設定では見送り 1件[\s\S]*2026-12-31 09:00[\s\S]*木箱/);
-  const had = tableText(readFileSync(join(SAMPLE, '商品.tsv'), 'utf8'))[2];
+  const had = sampleBook().B.商品[2];
   assert.match((await s.take(`商品名,卸値,URL\n別の名前,12000,${had[4]}`)).text, /候補 0件[\s\S]*もう「商品」にある|前に見送った/);
 });
 

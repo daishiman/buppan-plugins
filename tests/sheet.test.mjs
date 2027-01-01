@@ -1,14 +1,13 @@
 // 表の読み書き。Google の代わりに、ファイルを表に見立てた代役の gwscli を使う
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { HEADS } from '../plugins/buppan-kit/skills/run-buppan-sheet/scripts/tameru.mjs';
 import { root } from '../scripts/harness.mjs';
+import { FAKE, HEADS, SCRIPT, start } from './daiyaku.mjs';
 
-const SCRIPT = join(root, 'plugins/buppan-kit/skills/run-buppan-sheet/scripts/sheet.mjs');
 const A = 'A'.repeat(44), B = 'B'.repeat(44);
 const url = (id) => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`;
 const K = ['番号', '項目', '対象', '値', '単位', '何に使うか', '状態', '聞く場所', '使い始める日', '決めた人', '最小', '最大'];
@@ -42,7 +41,6 @@ const orderHead = [
   '仕入れ直前の値段（税抜）', '仕入れてよいと答えた人', '検品した日', '発送した日', '返金した金額',
 ];
 const book = () => ({
-  login: true,
   [A]: {
     店の情報: [['説明'], ['番号', '項目', '値', '状態', '説明'], ['N01', '店の番号', 'SHOP-01', '仮'], ['N09', '停止', 'いいえ', '確認済み']],
     必要な版: [['説明'], ['プラグインの名前', '版', '必ず更新するか', '配った日'], ['見本', '0.3.0']],
@@ -65,25 +63,6 @@ const book = () => ({
     頼みごと: [['説明'], J, ['J001', '2026-12-31 10:10', 'SHOP-01', 'I001', '非公開で登録', '', '', '見本', '要らない', '待ち']],
   },
 });
-const FAKE = `
-import { readFileSync, writeFileSync } from 'node:fs';
-const f = process.env.FAKE_BOOK, b = JSON.parse(readFileSync(f, 'utf8')), a = process.argv.slice(2);
-const opt = (k) => a[a.indexOf('--' + k) + 1];
-const fail = (text) => { console.log(JSON.stringify({ content: [{ text, type: 'text' }], isError: true })); process.exit(1); };
-if (a[0] === 'auth') { console.log(b.login ? 'Logged in as someone@example.invalid' : 'No logged in user found.'); process.exit(0); }
-if (!b.login) { console.error('Error: failed to obtain token source: no valid cached token found.'); process.exit(1); }
-const sheet = opt('range').split('!')[0], rows = b[opt('spreadsheetId')]?.[sheet];
-if (b.offline) fail('Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: no such host');
-if (!rows) fail(b.lost ? 'Requested entity was not found. someone@example.invalid' : 'Unable to parse range: ' + sheet);
-if (a[1] === 'get_values') console.log(JSON.stringify({ range: sheet, values: rows }));
-if (a[1] === 'append_values') {
-  const add = JSON.parse(opt('values'));
-  if (b.race) rows.push([...add[0]]);
-  if (b.shift) add[0].unshift('');
-  rows.push(...add); b.writes = (b.writes ?? 0) + 1;
-  writeFileSync(f, JSON.stringify(b)); console.log(JSON.stringify({ content: { status: 'ok' } }));
-}
-`;
 function setup(t, change = () => {}, connected = true) {
   const dir = mkdtempSync(join(tmpdir(), 'buppan-sheet-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -93,14 +72,7 @@ function setup(t, change = () => {}, connected = true) {
   writeFileSync(file, JSON.stringify(b));
   writeFileSync(join(dir, 'gwscli.mjs'), FAKE);
   if (connected) writeFileSync(join(dir, 'sheets.json'), JSON.stringify({ settings: A, work: B }));
-  const run = (args, input, cwd) => {
-    const p = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: { ...process.env, BUPPAN_HOME: dir, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
-    let text = '';
-    p.stdout.on('data', (d) => { text += d; });
-    p.stderr.on('data', (d) => { text += d; });
-    p.stdin.end(input ?? '');
-    return new Promise((done) => { p.on('close', (status) => done({ status, text })); });
-  };
+  const run = (args, input, cwd) => start(args, { input, cwd, env: { BUPPAN_HOME: dir, BUPPAN_GWSCLI: join(dir, 'gwscli.mjs'), FAKE_BOOK: file } });
   return { dir, run, book: () => JSON.parse(readFileSync(file, 'utf8')), save: (x) => writeFileSync(file, JSON.stringify(x)) };
 }
 const PRICE = ['request', '--do', '値段を変える', '--item', 'I001', '--value', '31,900', '--by', '見本', '--reason', '仕入れ値が上がった'];
@@ -112,7 +84,7 @@ test('ログイン前と、表を決める前は、次にすることを示し�
   const a = (await setup(t, (b) => { b.login = false; }).run(['status']));
   assert.equal(a.status, 3); assert.match(a.text, /ログインしていません/);
   const c = (await setup(t, undefined, false).run(['read', '基準']));
-  assert.equal(c.status, 3); assert.match(c.text, /使う表を決める/);
+  assert.equal(c.status, 3); assert.match(c.text, /使う表がまだ決まっていません[\s\S]*connect[\s\S]*make --shop/);
 });
 
 test('2つの表を覚える。取り違えたら覚えない', async (t) => {
@@ -218,7 +190,7 @@ test('計算済みの金額にも、判断に使えるかを付ける', async (t
 });
 
 test('通信の失敗を、ログインの問題と取り違えない', async (t) => {
-  const r = await setup(t, (b) => { b.offline = true; }).run(['read', '基準']);
+  const r = await setup(t, (b) => { b.dark = true; }).run(['read', '基準']);
   assert.equal(r.status, 3); assert.match(r.text, /通信を許可/); assert.doesNotMatch(r.text, /3\. ログイン/);
 });
 
