@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root } from './harness.mjs';
-import { TOOLS, toolNames } from './tools.mjs';
+import { TOOLS, toolEnv, toolNames } from './tools.mjs';
 
 const [name, ...words] = process.argv.slice(2);
 const tool = TOOLS[name];
@@ -24,7 +24,7 @@ try {
   args.push(...(prompt ? tool.once(prompt) : []));
   console.error(`${tool.label} で ${plugin} を動かします`);
   // Grok は、信頼していないフォルダのスキルを黙って読まない。`--trust` は普段の設定に記録が残るので、この起動だけ確認を外す
-  const env = name === 'grok' ? { ...process.env, GROK_FOLDER_TRUST: '0' } : process.env;
+  const env = toolEnv(name === 'grok' ? { GROK_FOLDER_TRUST: '0' } : {});
   const r = spawnSync(tool.cmd, args, { cwd: work, env, stdio: ['inherit', 'inherit', 'inherit'] });
   if (r.error?.code === 'ENOENT') console.error(`${tool.label}（${tool.cmd}）が入っていません`);
   status = r.status ?? 1;

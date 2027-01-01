@@ -15,3 +15,5 @@ token*.json
 # harness-creator の置き場（npm run setup が取ってくる）
 /.harness/
 __pycache__/
+# 表に届くまでの控え
+buppan-控え/

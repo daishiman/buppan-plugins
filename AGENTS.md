@@ -36,6 +36,7 @@
 |---|---|
 | `plugins/*/skills/` | 手順に沿って書く |
 | `plugins/*/plugin-composition.yaml`、`plugins/*/README.md` | プラグインを作るときに harness-creator が作る。部品を増やしたら直す |
+| `plugins/*/references/package-contract.json` | 配る前の検査が読むスキルの一覧。部品を増やしたら直す |
 | `plugins/*/.claude-plugin/plugin.json` | 名前・版・説明の元。ここを直す |
 | `plugins/*/.codex-plugin-overrides.json` | 日本語の表示名や紹介文の元。ここを直す |
 | `.claude-plugin/marketplace.json` | プラグインを増やしたときに1件足す |

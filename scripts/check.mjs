@@ -19,7 +19,8 @@ const wants = (part) => !only || only.includes(part);
 const errors = [];
 const ok = (m) => console.log(`OK    ${m}`);
 const ng = (m) => { errors.push(m); console.log(`NG    ${m}`); };
-const skip = (m) => (only ? ng(m) : console.log(`SKIP  ${m}`));
+const skipped = [];
+const skip = (m) => { if (only) return ng(m); skipped.push(m); console.log(`SKIP  ${m}`); };
 
 function readJson(rel) {
   try { return JSON.parse(readFileSync(join(root, rel), 'utf8')); }
@@ -172,4 +173,4 @@ if (wants('harness')) checkHarness();
 await Promise.all(Object.keys(CLI).filter(wants).map(checkTool));
 
 if (errors.length) { console.log(`\n検査 NG: ${errors.length} 件`); process.exit(1); }
-console.log('\n検査 OK');
+console.log(skipped.length ? `\n検査 OK（省いた検査 ${skipped.length} 件: ${skipped.join('、')}）` : '\n検査 OK');

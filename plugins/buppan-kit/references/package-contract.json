@@ -1,0 +1,21 @@
+{
+  "package_mode": "bundle",
+  "plugin_name": "buppan-kit",
+  "entry_points": {
+    "skills": ["buppan-start", "run-buppan-mujaiko", "run-buppan-sheet", "run-buppan-teian"],
+    "agents": [],
+    "commands": [],
+    "hooks": []
+  },
+  "distribution": { "distributable": true, "bundle_targets": [], "category": "Productivity", "tags": [] },
+  "depends_on": [],
+  "runtime_dependencies": [],
+  "codex_alternatives": { "commands": {}, "agents": {}, "hook_omissions": {} },
+  "codex_distribution": {
+    "distributable": true,
+    "marketplace": ".agents/plugins/marketplace.json",
+    "source": "./plugins/buppan-kit",
+    "supports": ["local-path", "github-ref"]
+  },
+  "pkg_checks": {}
+}

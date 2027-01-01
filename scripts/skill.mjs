@@ -2,7 +2,7 @@
 // 使い方: npm run skill -- <claude | codex | agy | grok> "作りたいこと・直したいこと"
 import { spawnSync } from 'node:child_process';
 import { getHarness, harnessPath, root } from './harness.mjs';
-import { TOOLS, toolNames } from './tools.mjs';
+import { TOOLS, toolEnv, toolNames } from './tools.mjs';
 
 const [name, ...words] = process.argv.slice(2);
 const print = words[0] === '--print'; // 起動せず、渡す言葉だけを表示する
@@ -21,6 +21,6 @@ harness-creator ${version} の手順書 ${harnessPath}/skills/run-build-skill/SK
 
 依頼: ${request}`;
 if (print) { console.log(prompt); process.exit(0); }
-const r = spawnSync(tool.cmd, tool.open(prompt), { cwd: root, stdio: 'inherit' });
+const r = spawnSync(tool.cmd, tool.open(prompt), { cwd: root, env: toolEnv(), stdio: 'inherit' });
 if (r.error?.code === 'ENOENT') console.error(`${tool.label}（${tool.cmd}）が入っていません`);
 process.exit(r.status ?? 1);
