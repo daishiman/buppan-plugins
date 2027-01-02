@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buppan-kit",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "物販の作業を手伝うスキル集",
   "author": {
     "name": "daishiman"
